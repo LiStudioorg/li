@@ -11,7 +11,11 @@ pub struct Ast {
 /// AST 节点种类
 pub enum Node {
     /// 函数声明：名称、返回类型、函数体
-    FnDecl { name: NodeId, ret: NodeId, body: NodeId },
+    FnDecl {
+        name: NodeId,
+        ret: NodeId,
+        body: NodeId,
+    },
     /// 语句块
     Block(Vec<NodeId>),
     /// 返回语句
