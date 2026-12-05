@@ -292,6 +292,12 @@ mod tests {
     #[test]
     fn source_map_偏移越界被截断() {
         let sm = SourceMap::new("测试.李", "abc".to_string());
-        assert_eq!(sm.span_to_line_col(Span { start: 999, end: 1000 }), (1, 4));
+        assert_eq!(
+            sm.span_to_line_col(Span {
+                start: 999,
+                end: 1000
+            }),
+            (1, 4)
+        );
     }
 }

@@ -371,3 +371,41 @@ M1 批次 0 骨架已完成。现在开始 M1 批次 1：实现 `li-source` 和 
 3. git commit -S -m "M1 批次 1：实现源码映射与中文诊断渲染"
 4. git push origin main
 5. 验证 `git log --show-signature -1` 并确认远端推送成功。
+
+## 提示 15
+
+M1 批次 1 已成功，绿标保持。现在进入 M1 批次 2：实现 `li-lexer` 词法分析器。
+
+# 全局约束
+1. 代码、注释、文档、测试报错信息必须全部使用简体中文。
+2. 严格遵守接口签名，保持数据结构的确定性。
+3. 【严厉警告】Git 操作必须使用全局真实邮箱，绝对禁止将任何脱敏占位符写入配置。
+
+# 任务：实现 li-lexer
+1. 补充 `TokenKind` 定义，确保包含以下类别：
+   - 关键字：`Fn`（函数/fn）、`Return`（返回/return）、`IntType`（整数/int）、`Ident`（标识符，支持中文）、`IntLiteral`（整数常量）
+   - 符号：`Arrow`（->）、`LParen`（(）、`RParen`（)）、`LBrace`（{）、`RBrace`（}）
+   - 其他：`Eof`（文件结束）、`Error`（非法字符）
+2. 实现 `lex` 函数：
+   - 输入是 `&SourceMap`。
+   - 内部逻辑调用 `li_source::normalize_fullwidth` 做基础归一化，但**必须保证 Token 的 Span 依然指向用户原始输入的源码位置**（全角转半角可能导致字符数一致，但字节偏移需要注意，M1 暂只支持等长替换）。
+   - 跳过空白字符（空格、换行、制表符）。
+   - 跳过单行注释 `//`（注释内不处理全角）。
+   - 识别中文及英文字母/下划线开头的标识符。利用最长匹配原则，先匹配关键字（函数、返回、整数、fn、return、int），匹配不上则作为普通 `Ident`。
+   - 识别 `->`。
+   - 识别数字（M1 只做简单的非负整数，如有前导 0 给 warning 但继续解析）。
+   - 遇到无法识别的字符，生成 `TokenKind::Error` 并继续尝试向后扫描（不要直接 panic，方便后续诊断）。
+3. 测试要求：
+   - 验证中文关键字和 ASCII 别名被解析为同一个 `TokenKind`：`函数` 和 `fn` 均为 `Fn`。
+   - 验证全角标点：`函数 主（）-> 整数 ｛ 返回 42 ｝` 必须能正确切分。
+   - 验证标识符支持中文：`设 变量 = 1`。
+   - 验证带 Span 的列号准确性（中文字符占 1 个列号）。
+   - 测试 `cargo test -p li-lexer` 必须全绿。
+
+# Git 提交与推送
+完成并通过测试后，执行：
+1. git add -A
+2. git config user.email "[REDACTED]" && git config user.name "li"
+3. git commit -S -m "M1 批次 2：实现词法分析器与中文关键字映射"
+4. git push origin main
+5. 验证 git log --show-signature -1 显示签名，且 API 验证 state=valid。
