@@ -305,3 +305,22 @@ main 解析参数并调用 li_driver::compile
 6. 把 API 返回的 verification JSON 结果原样输出给我。
 
 不要再提什么沙箱 DNS 问题，之前已经配过 `ssh.github.com:443` 了，直接干！立刻！马上！
+
+## 提示 12
+
+指纹已经完全确认一致（GitHub 和本地均为 SHA256:ABpule0...），密钥类型也确认添加了 Signing Key。用户确认 GitHub 的 Emails 设置中 [REDACTED] 已经是 Verified 状态。
+
+目前依然报 no_user，说明提交对象里的 Author 和 Committer 信息没有被 GitHub 完全正确解析，或者有缓存残留。
+
+现在执行最后一次终极重写（强制显式指定 Author 和 Committer，不要依赖 git config）：
+1. 重置所有历史提交（包括第一个提交），使用明确的作者和提交者信息，并重新签名：
+   git rebase -i --root --exec "git commit --amend --no-edit -S --author='li <[REDACTED]>'" --env "GIT_COMMITTER_NAME='li' GIT_COMMITTER_EMAIL='[REDACTED]'"
+2. 强制推送到远端：
+   git push --force origin main
+3. 等待 10 秒，再次调用匿名 API 检查最新提交状态：
+   curl -s https://api.github.com/repos/LiStudioorg/li/commits/main | grep -E '"verified"|"reason"'
+4. 把 API 的输出结果和 git log -1 --format="%an <%ae> | %cn <%ce>" 的输出结果报告给我。
+
+## 提示 13
+
+继续
