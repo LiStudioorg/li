@@ -1,0 +1,236 @@
+# 提示词记录
+
+本文档按时间顺序原样记录用户发送给代理的全部提示词。任何代理在本仓库开展工作前，必须先完整阅读本文件；用户每次发来的话，都必须原样追加到本文件末尾。
+
+---
+
+## 提示 1：M1 批次 0 任务书
+
+你是一名资深 Rust 编译器工程师。现在从零搭建一门名为 li（中文名“李”）的编译型中文编程语言的 M1 批次 0 骨架。只做骨架，不实现任何编译器功能。
+
+# 一、项目身份
+- 语言名：li / 李
+- 文件扩展名：.li（主），.李（等价别名）；打开文件前对文件名做 NFC 归一化再比较
+- CLI 命令：li
+- 仓库：[REDACTED]:LiStudioorg/li.git（必须用 SSH，禁止 HTTPS）
+- Git 用户名：li，邮箱：[REDACTED]
+- 编译器实现语言：Rust stable，edition 2021
+- 开源协议：MIT OR Apache-2.0 双协议，使用者任选其一
+- 最终目标：全平台全架构、自写后端直接生成二进制、最严编译期警告器
+- M1 最终目标：`函数 主() -> 整数 { 返回 42 }` 编译为 Linux x86-64 纯静态 ELF，执行退出码 42
+- 本次只做 M1 批次 0：workspace 骨架 + 接口签名 + 测试骨架 + 开源协议 + Git 签名提交推送
+
+# 二、语言与文本规范（强制）
+- 所有代码注释、文档注释、README、提交说明、诊断文案、测试名称与失败信息，必须使用简体中文
+- 代码标识符（类型名、函数名、变量名、crate 名、模块名）使用英文，注释解释用简体中文
+- 禁止中英文混排注释；禁止使用繁体中文；禁止使用英文注释
+- Git commit message 使用简体中文，格式：`M1 批次 0：工作区骨架与接口定义`
+
+# 三、批次 0 交付物（仅此，不多做）
+1. Cargo workspace 根 Cargo.toml
+2. 10 个 crate，每个 lib.rs 只有公开类型/函数签名，函数体一律 todo!()
+3. examples/m1_minimal.li，内容精确为：函数 主() -> 整数 { 返回 42 }
+4. tests/e2e/ 测试骨架（可 #[ignore]），断言 CLI 编译后退出码 42
+5. 确定性测试骨架：同一输入编译两次输出字节一致（可 #[ignore]）
+6. 全角归一化与中文/ASCII 关键字等价性测试骨架
+7. 开源协议文件：LICENSE-MIT、LICENSE-APACHE，每个 crate 的 Cargo.toml 声明 license = "MIT OR Apache-2.0"
+8. 根 README.md（简体中文），包含项目简介与开源协议声明
+9. Git 签名提交并通过 SSH 推送到远程
+
+# 四、目录结构与接口签名（严格照写，不扩展）
+
+li/
+  Cargo.toml
+  README.md
+  LICENSE-MIT
+  LICENSE-APACHE
+  crates/
+    li-source/
+    li-lexer/
+    li-ast/
+    li-parser/
+    li-diagnostic/
+    li-target/
+    li-elf/
+    li-codegen/
+    li-driver/
+    li-cli/
+  tests/e2e/
+  examples/m1_minimal.li
+
+li-source:
+/// 源码映射表，保存文件路径、原文与行列换算所需信息
+pub struct SourceMap;
+/// 源码区间，使用字节偏移
+pub struct Span { pub start: usize, pub end: usize }
+impl SourceMap {
+  /// 创建源码映射表
+  pub fn new(path: impl Into<String>, text: String) -> Self { todo!() }
+  /// 将字节区间转换为从 1 开始的行号与列号
+  pub fn span_to_line_col(&self, span: Span) -> (usize, usize) { todo!() }
+}
+/// 将全角标点归一化为半角，字符串与注释内部不归一化
+pub fn normalize_fullwidth(input: &str) -> String { todo!() }
+
+li-lexer:
+/// 词法单元种类；中文关键字与 ASCII 别名归一为同一种类
+pub enum TokenKind { Fn, Return, Ident, Int, Arrow, LParen, RParen, LBrace, RBrace, Eof }
+/// 词法单元，携带种类与源码区间
+pub struct Token { pub kind: TokenKind, pub span: li_source::Span }
+/// 对源码执行词法分析
+pub fn lex(source: &li_source::SourceMap) -> Vec<Token> { todo!() }
+中文关键字与 ASCII 别名归一为同一 TokenKind：函数/fn→Fn，返回/return→Return
+
+li-ast:
+/// AST 节点索引
+pub type NodeId = usize;
+/// 抽象语法树，所有节点集中存放于 nodes
+pub struct Ast { pub nodes: Vec<Node> }
+/// AST 节点种类
+pub enum Node {
+  /// 函数声明：名称、返回类型、函数体
+  FnDecl { name: NodeId, ret: NodeId, body: NodeId },
+  /// 语句块
+  Block(Vec<NodeId>),
+  /// 返回语句
+  Return(NodeId),
+  /// 整数字面量
+  IntLit(i64),
+}
+/// 创建空语法树
+pub fn new_ast() -> Ast { todo!() }
+
+li-parser:
+/// 将词法单元序列解析为抽象语法树
+pub fn parse(tokens: &[li_lexer::Token]) -> Result<li_ast::Ast, Vec<li_diagnostic::Diagnostic>> { todo!() }
+
+li-diagnostic:
+/// 诊断信息，携带源码区间、错误码与中文消息
+pub struct Diagnostic { pub span: li_source::Span, pub code: &'static str, pub message: String }
+/// 将诊断渲染为带行列号的中文错误信息
+pub fn render(diagnostics: &[Diagnostic], source: &li_source::SourceMap) -> String { todo!() }
+
+li-target:
+/// 目标平台描述
+pub struct TargetSpec { pub arch: Arch, pub os: Os, pub abi: Abi, pub entry: &'static str, pub object_format: ObjectFormat }
+/// 目标架构
+pub enum Arch { X86_64 }
+/// 目标操作系统
+pub enum Os { Linux }
+/// 目标 ABI
+pub enum Abi { SysV }
+/// 目标文件格式
+pub enum ObjectFormat { Elf }
+/// 返回 M1 使用的宿主目标平台
+pub fn host_m1() -> TargetSpec { todo!() }
+
+li-elf:
+/// 根据机器码、入口地址与目标平台生成 ELF 可执行文件字节
+pub fn build(code: &[u8], entry: u64, target: &li_target::TargetSpec) -> Vec<u8> { todo!() }
+
+li-codegen:
+/// 将语法树降级为目标平台机器码
+pub fn codegen(ast: &li_ast::Ast, target: &li_target::TargetSpec) -> Vec<u8> { todo!() }
+
+li-driver:
+/// 编译入口：读取源码，依次执行词法、语法、代码生成与 ELF 写出
+pub fn compile(path: &std::path::Path, out: &std::path::Path) -> Result<(), Vec<li_diagnostic::Diagnostic>> { todo!() }
+
+li-cli:
+/// 命令行入口，解析参数并调用 li_driver::compile
+/// 用法：li 构建 <file.li> -o <out>
+main 解析参数并调用 li_driver::compile
+
+# 五、硬约束（批次 0 也必须遵守）
+1. 确定性：遍历顺序用 Vec + 显式排序键，禁止依赖 HashMap 迭代顺序影响输出
+2. AST 用 Vec<Node> + NodeId（arena + 索引），禁止 Rc<RefCell<>> 和循环引用
+3. .李 文件路径先 NFC 归一化再比较扩展名
+4. li-elf 与 li-codegen 只接受 TargetSpec，不硬编码 x86-64 常量
+5. 编译器内部错误用 panic；只有用户源码诊断走 li_diagnostic::Diagnostic
+6. 不引入额外依赖，除非 thiserror 或同类最小诊断辅助
+7. 每个 crate 的 Cargo.toml 必须包含 license = "MIT OR Apache-2.0"
+
+# 六、开源协议要求
+- 根目录放置 LICENSE-MIT（MIT 协议全文）与 LICENSE-APACHE（Apache-2.0 协议全文）
+- 每个 crate 的 Cargo.toml 写明 license = "MIT OR Apache-2.0"
+- README.md 末尾用简体中文声明：
+  ## 开源协议
+  本项目采用 MIT 或 Apache-2.0 双协议，使用者可任选其一。
+  - Apache License, Version 2.0（LICENSE-APACHE）
+  - MIT License（LICENSE-MIT）
+
+# 七、Git 签名与 SSH 推送流程（必须严格执行）
+1. 在本仓库执行：
+   git config user.name "li"
+   git config user.email "[REDACTED]"
+   git config gpg.format ssh
+   git config user.signingkey ~/.ssh/id_li_signing.pub
+   git config commit.gpgsign true
+2. 建立 allowed_signers：
+   mkdir -p ~/.config/git
+   echo "[REDACTED] $(awk '{print $1" "$2}' ~/.ssh/id_li_signing.pub)" > ~/.config/git/allowed_signers
+   git config gpg.ssh.allowedSignersFile ~/.config/git/allowed_signers
+3. 提交并签名：
+   git add -A
+   git commit -S -m "M1 批次 0：工作区骨架与接口定义"
+4. 本地验证签名：
+   git log --show-signature -1
+   必须看到 Good "ssh" signature 才能继续
+5. 确认远端为 SSH：
+   git remote set-url origin [REDACTED]:LiStudioorg/li.git
+6. 推送：
+   git push -u origin main
+7. 每次后续提交都必须先 git commit -S 并本地验证签名，再 push；签名不通过禁止推送
+
+# 八、验收标准
+- cargo build 通过
+- cargo test 通过（e2e 与确定性测试可 #[ignore]，但骨架存在）
+- examples/m1_minimal.li 内容精确为：函数 主() -> 整数 { 返回 42 }
+- 10 个 crate 均存在，接口签名与第四节完全一致，函数体为 todo!()
+- 所有注释、README、测试失败信息、提交说明均为简体中文
+- 根 Cargo.toml workspace members 包含全部 10 个 crate
+- LICENSE-MIT、LICENSE-APACHE 存在，每个 crate 的 Cargo.toml 声明 license = "MIT OR Apache-2.0"
+- git log --show-signature -1 显示 Good "ssh" signature
+- 已通过 SSH 推送到 [REDACTED]:LiStudioorg/li.git
+- GitHub 提交旁显示 Verified 徽章
+
+# 九、禁止事项
+- 不实现任何 lexer/parser/codegen/ELF 逻辑，批次 0 只写签名
+- 不添加类型检查、警告器、控制流、字符串、libc、动态链接
+- 不改变 crate 划分或接口签名（除非编译无法通过且明确说明原因）
+- 不用 HTTPS 推送，不跳过签名
+- 不使用英文或繁体中文写注释、文档、提交说明
+- 不在输出中显示私钥内容
+
+# 十、执行顺序
+1. 创建 workspace 与 10 个 crate 空壳
+2. 按第四节写入接口签名与简体中文注释
+3. 创建 examples/m1_minimal.li 与 tests/e2e 骨架
+4. 添加 LICENSE-MIT、LICENSE-APACHE，并在每个 Cargo.toml 声明 license = "MIT OR Apache-2.0"
+5. 编写根 README.md（简体中文，含开源协议声明）
+6. cargo build 与 cargo test 确认骨架可编译可运行
+7. 配置 Git 身份与 SSH 签名
+8. git add -A && git commit -S -m "M1 批次 0：工作区骨架与接口定义"
+9. git log --show-signature -1 验证签名
+10. SSH 推送到远端
+11. 汇报：提交哈希、签名验证输出、推送结果、cargo build 与 cargo test 结果、最终目录树
+
+---
+
+## 提示 2
+
+不是啊 你就用那个推送密钥 就是那个签名密钥
+
+（含义：不要查找不存在的 ~/.ssh/id_li_signing.pub，直接使用现有的 ~/.ssh/id_ed25519 推送密钥兼作 SSH 签名密钥，即 git config user.signingkey 指向 ~/.ssh/id_ed25519.pub。）
+
+## 提示 3
+
+你先别管这个了
+
+## 提示 4
+
+你先别管这个了
+
+## 提示 5
+
+记得把我给你那个提示词写进一个md,AGENTS.md里面写上自动读那个，每次我给你的提示词都写在那里，也就是我每次发给你的话都写进那个md

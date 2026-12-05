@@ -1,0 +1,16 @@
+[package]
+name = "li-driver"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "李语言编译驱动器"
+
+[dependencies]
+li-source = { path = "../li-source" }
+li-lexer = { path = "../li-lexer" }
+li-ast = { path = "../li-ast" }
+li-parser = { path = "../li-parser" }
+li-diagnostic = { path = "../li-diagnostic" }
+li-target = { path = "../li-target" }
+li-elf = { path = "../li-elf" }
+li-codegen = { path = "../li-codegen" }

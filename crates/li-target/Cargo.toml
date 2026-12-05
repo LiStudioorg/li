@@ -1,0 +1,6 @@
+[package]
+name = "li-target"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "李语言目标平台描述"

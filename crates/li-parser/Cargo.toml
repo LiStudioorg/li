@@ -1,0 +1,12 @@
+[package]
+name = "li-parser"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "李语言语法分析器"
+
+[dependencies]
+li-source = { path = "../li-source" }
+li-lexer = { path = "../li-lexer" }
+li-ast = { path = "../li-ast" }
+li-diagnostic = { path = "../li-diagnostic" }

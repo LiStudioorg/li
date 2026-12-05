@@ -1,0 +1,9 @@
+[package]
+name = "li-diagnostic"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "李语言诊断信息与渲染"
+
+[dependencies]
+li-source = { path = "../li-source" }

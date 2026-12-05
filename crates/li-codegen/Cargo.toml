@@ -1,0 +1,10 @@
+[package]
+name = "li-codegen"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "李语言代码生成器"
+
+[dependencies]
+li-ast = { path = "../li-ast" }
+li-target = { path = "../li-target" }

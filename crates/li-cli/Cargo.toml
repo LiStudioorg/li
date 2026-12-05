@@ -1,0 +1,33 @@
+[package]
+name = "li-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "李语言命令行入口"
+
+[[bin]]
+name = "li"
+path = "src/main.rs"
+
+[dependencies]
+li-driver = { path = "../li-driver" }
+
+[dev-dependencies]
+li-source = { path = "../li-source" }
+li-lexer = { path = "../li-lexer" }
+
+[[test]]
+name = "m1_minimal_exit_code"
+path = "../../tests/e2e/m1_minimal_exit_code.rs"
+
+[[test]]
+name = "deterministic_output"
+path = "../../tests/e2e/deterministic_output.rs"
+
+[[test]]
+name = "fullwidth_normalization"
+path = "../../tests/e2e/fullwidth_normalization.rs"
+
+[[test]]
+name = "keyword_equivalence"
+path = "../../tests/e2e/keyword_equivalence.rs"
