@@ -252,3 +252,56 @@ main 解析参数并调用 li_driver::compile
 ## 提示 9
 
 继续
+
+## 提示 10
+
+你之前的推送已成功，但 GitHub 验证失败的原因是 `no_user`（提交邮箱未关联到已验证的账户，或 SSH 密钥未注册为签名密钥）。这属于账户配置问题，不是签名本身的问题。
+
+用户已在浏览器中完成以下操作（请向用户确认是否完成）：
+1. 在 GitHub 的 Emails 设置中，已验证 `[REDACTED]`。
+2. 在 GitHub 的 SSH and GPG keys 中，已将本地公钥（~/.ssh/id_li_signing.pub 或实际使用的公钥）单独添加为 **Signing Key**（不是 Authentication Key）。
+
+用户确认完成后，请执行以下操作来触发 GitHub 重新验证历史提交：
+1. 执行 `git log --format="%H %ae %s" -n 2`，确认两个提交的 committer email 都是 `[REDACTED]`。
+2. 对最近的两个提交进行交互式变基并重新签名。使用以下非交互命令（将 `HEAD~2` 替换为实际需要重签的提交范围）：
+   `GIT_SEQUENCE_EDITOR=: git rebase -i HEAD~2 --exec "git commit --amend --no-edit -S"`
+   如果变基过程出现冲突或中断，请先解决或中止（`git rebase --abort`），并如实向用户报告。
+3. 重新签名后，执行 `git log --show-signature -2`，确认两个提交在本地依然显示 `Good "git" signature`。
+4. 执行强制推送：`git push --force-with-lease origin main`。
+5. 推送成功后，通过 GitHub API 验证两个提交的 `verification` 状态：
+   `gh api repos/LiStudioorg/li/commits/$(git rev-parse HEAD) --jq '.commit.verification'`
+   确认 `reason` 字段是否已变为 `valid` 或 `verified` 为 `true`。
+6. 将验证结果（API 输出）和最终的 `git log --oneline -2` 报告给用户。
+
+## 提示 11
+
+别废话了，现在立刻执行以下操作，把这两个提交的签名彻底修好，并强制覆盖远端分支。
+
+核心原因：之前推送的提交被 GitHub 判定为 `no_user`（未验证）。现在用户在 GitHub 网页端已经绑定了 `[REDACTED]`，并且已经把公钥添加为 **Signing Key**。
+
+立刻按以下步骤执行：
+
+1. 强制修正本地 Git 身份：
+   git config user.name "li"
+   git config user.email "[REDACTED]"
+   git config gpg.format ssh
+   git config user.signingkey ~/.ssh/id_li_signing.pub
+   git config commit.gpgsign true
+
+2. 强制重写最近两个提交并重新签名（使用非交互模式，防止卡住）：
+   GIT_SEQUENCE_EDITOR=: git rebase -i HEAD~2 --exec "git commit --amend --no-edit -S"
+
+3. 检查重写后的结果：
+   git log --show-signature -2
+   确保两个提交的提交者邮箱都是 `[REDACTED]`，且输出包含 `Good "git" signature`（或者 ssh signature）。
+
+4. 强制覆盖推送到远端：
+   git push --force origin main
+
+5. 推送完毕后，调用 GitHub API 验证最新提交的签名状态：
+   gh api repos/LiStudioorg/li/commits/main --jq '.commit.verification'
+   确认返回的 `verified` 字段是否为 `true`，或者 `reason` 是否为 `valid`。
+
+6. 把 API 返回的 verification JSON 结果原样输出给我。
+
+不要再提什么沙箱 DNS 问题，之前已经配过 `ssh.github.com:443` 了，直接干！立刻！马上！
