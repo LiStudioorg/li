@@ -324,3 +324,50 @@ main 解析参数并调用 li_driver::compile
 ## 提示 13
 
 继续
+
+## 提示 14
+
+M1 批次 0 骨架已完成。现在开始 M1 批次 1：实现 `li-source` 和 `li-diagnostic` 两个 crate 的全部逻辑，并编写单元测试。
+
+# 全局约束
+1. 代码、注释、文档、测试报错信息必须全部使用简体中文。
+2. 严格遵守 M1 批次 0 定下的接口签名，不得随意修改。
+3. 不依赖 `Rc<RefCell<>>`，保持确定性。
+4. 【严厉警告】在执行 Git 命令时，绝对禁止将 `[REDACTED]` 等任何脱敏占位符写入配置。必须使用真实的 `git config user.email "[REDACTED]"` 和 `user.name "li"`。
+
+# 任务一：实现 li-source
+1. 引入 `unicode-normalization` 依赖（仅此一个外部依赖），实现 `.李` 文件路径的 NFC 归一化工具函数 `pub fn normalize_path_nfc(path: &str) -> String`。
+2. 实现 `SourceMap`：
+   - 内部存储文件路径、源码原文，以及每一行的起始字节偏移量（`Vec<usize>`）。
+   - `new` 函数需预处理行偏移。
+   - `span_to_line_col` 基于行偏移计算 1-based 的行号和列号。
+3. 实现 `normalize_fullwidth`：
+   - 将代码区的全角标点归一化为半角：`，` -> `,`，`：` -> `:`，`；` -> `;`，`（）` -> `()`，`｛｝` -> `{}`，`“”` -> `"`，`‘’` -> `'`，`！` -> `!`，`？` -> `?`，`【】` -> `[]`。
+   - 保留字符串字面量（内部字符）和注释内部的全角标点不归一化（写一个简单的状态机跳过 `//` 和 `/* */` 以及 `"..."`）。
+   - 如果遇到全角空格（U+3000）或不间断空格，直接抛出 panic 或返回包含“全角空格”的错误提示（具体看接口限制，若无法返回 Result 就保留原样让词法分析器去报错，但如果是代码区，最好替换为半角普通空格）。
+
+# 任务二：实现 li-diagnostic
+1. 补充 `Diagnostic` 的构造函数：
+   - `pub fn new(span: li_source::Span, code: &'static str, message: String) -> Self`
+2. 实现 `render` 函数：
+   - 输入诊断列表和源码映射表。
+   - 输出带有醒目排版的中文错误提示，格式如下：
+     错误 [错误码]: 简明原因
+       --> 文件名:行号:列号
+        |
+     行号 | 源码该行内容
+        | ^^^^ (根据 span 长度高亮错误位置)
+   - 处理多个诊断时用 `\n\n` 分隔。
+
+# 测试要求
+- 为 `normalize_fullwidth` 编写测试：验证普通全角转半角、字符串内不转、注释内不转。
+- 为 `SourceMap` 编写测试：验证多行文本、含中文字符（UTF-8 多字节）时的行列号计算绝对正确。
+- 为 `render` 编写测试：验证输出字符串包含正确的行列号和源码片段。
+
+# Git 提交与推送
+完成上述代码编写和单元测试（`cargo test -p li-source -p li-diagnostic` 必须全绿）后，执行：
+1. git add -A
+2. git config user.email "[REDACTED]" && git config user.name "li"
+3. git commit -S -m "M1 批次 1：实现源码映射与中文诊断渲染"
+4. git push origin main
+5. 验证 `git log --show-signature -1` 并确认远端推送成功。

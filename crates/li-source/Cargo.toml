@@ -4,3 +4,6 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 description = "李语言源码映射与全角归一化"
+
+[dependencies]
+unicode-normalization = "0.1"
