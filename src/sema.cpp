@@ -105,17 +105,26 @@ std::vector<std::string> Sema::methodNamesFor(const SType& recv) const {
     switch (recv.kind) {
         case SK::Text:
             out.insert(out.end(), {"长度", "字节长度", "字符数", "包含", "开头是", "结尾是",
+                                   "查找", "去前缀", "去后缀",
                                    "切片", "分割", "替换", "转大写", "转小写", "去空白",
                                    "重复", "字符列表", "解析整数", "解析浮点", "转文本"});
             break;
         case SK::List:
             out.insert(out.end(), {"推入", "弹出", "获取", "设置", "长度", "包含",
+                                   "查找", "排序", "合并",
                                    "切片", "反转", "清空", "转列表"});
             break;
         case SK::Map:
-            out.insert(out.end(), {"插入", "设置", "获取", "包含", "删除", "长度",
+            out.insert(out.end(), {"插入", "设置", "获取", "获取或", "包含", "删除", "长度",
                                    "键列表", "值列表", "清空"});
             break;
+        case SK::Dynamic: {
+            auto tit = traitMethods_.find(recv.name);
+            if (tit != traitMethods_.end()) {
+                for (const auto& kv : tit->second) out.push_back(kv.first);
+            }
+            break;
+        }
         case SK::Option:
             out.insert(out.end(), {"解包", "解包或", "是成功", "是失败", "映射"});
             break;
@@ -328,6 +337,23 @@ void Sema::collectDecls() {
         }
         popGenerics();
     }
+    // 收集特征方法签名（用于动态分发检查）
+    for (auto& d : mod_.decls) {
+        if (d.kind != DeclKind::Trait || !d.traitDecl) continue;
+        TraitDecl* tr = d.traitDecl.get();
+        for (auto& tm : tr->methods) {
+            if (tm.name.empty()) continue;
+            MethodSig sig;
+            sig.ret = tm.retType ? resolveType(tm.retType.get(), false, "") : makeType(SK::Unit);
+            for (size_t i = 0; i < tm.params.size(); ++i) {
+                if (i == 0 && tm.params[i].name == "自身")
+                    sig.params.push_back(makeType(SK::Unknown));
+                else
+                    sig.params.push_back(resolveTypeOrUnknown(tm.params[i].type, ""));
+            }
+            traitMethods_[tr->name][tm.name] = sig;
+        }
+    }
     // 收集函数签名
     for (auto& d : mod_.decls) {
         if (d.kind == DeclKind::Fn && d.fn) {
@@ -409,6 +435,25 @@ void Sema::collectDecls() {
                                             "' 的必需方法 '" + tm.name + "'",
                                         "请在 实现 " + traitDecl->name + " 为 " + im->typeName +
                                             " 块中补充定义 定义 " + tm.name + "(...)");
+                        } else if (!methods_[im->typeName].count(tm.name)) {
+                            // 特征默认方法：未在实现块显式覆盖时继承到该类型
+                            pushGenerics(tm.generics);
+                            MethodSig sig;
+                            sig.ret = tm.retType ? resolveType(tm.retType.get(), false, im->typeName)
+                                                 : makeType(SK::Unit);
+                            for (size_t i = 0; i < tm.params.size(); ++i) {
+                                if (i == 0 && tm.params[i].name == "自身")
+                                    sig.params.push_back(makeNamed(SK::Struct, im->typeName));
+                                else
+                                    sig.params.push_back(resolveTypeOrUnknown(tm.params[i].type, im->typeName));
+                            }
+                            popGenerics();
+                            methods_[im->typeName][tm.name] = sig;
+                            MethodDeclEntry de;
+                            de.fn = const_cast<FnDecl*>(&tm);
+                            de.selfType = im->typeName;
+                            de.generics = im->generics;
+                            methodDecls_.push_back(std::move(de));
                         }
                         continue;
                     }
@@ -1512,6 +1557,29 @@ void Sema::checkBuiltinArity(Builtin b, const std::vector<SType>& args,
             err("内置函数", 0, 0); break;
         case Builtin::RandomInt: err("随机整数", 2, 2); break;
         case Builtin::FormatValue: err("格式化值", 2, 2); break;
+        case Builtin::Pow: err("幂", 2, 2); break;
+        case Builtin::Round: err("四舍五入", 1, 1); break;
+        case Builtin::Log: err("对数", 1, 1); break;
+        case Builtin::Exp: err("指数", 1, 1); break;
+        case Builtin::Sin: err("正弦", 1, 1); break;
+        case Builtin::Cos: err("余弦", 1, 1); break;
+        case Builtin::Tan: err("正切", 1, 1); break;
+        case Builtin::Join: err("连接", 2, 2); break;
+        case Builtin::HexEncode: err("十六进制编码", 1, 1); break;
+        case Builtin::HexDecode: err("十六进制解码", 1, 1); break;
+        case Builtin::Base64Encode: err("Base64编码", 1, 1); break;
+        case Builtin::Base64Decode: err("Base64解码", 1, 1); break;
+        case Builtin::ToJson: err("转JSON", 1, 1); break;
+        case Builtin::ParseJson: err("解析JSON", 1, 1); break;
+        case Builtin::FileExists: err("文件存在", 1, 1); break;
+        case Builtin::RemoveFile: err("删除文件", 1, 1); break;
+        case Builtin::MakeDir: err("创建目录", 1, 1); break;
+        case Builtin::ListDir: err("目录列表", 1, 1); break;
+        case Builtin::PathJoin: err("路径拼接", 2, 2); break;
+        case Builtin::CurrentDir: err("当前目录", 0, 0); break;
+        case Builtin::TimestampSec: err("当前时间戳", 0, 0); break;
+        case Builtin::SleepMs: err("休眠毫秒", 1, 1); break;
+        case Builtin::RunCommand: err("执行命令", 1, 1); break;
         default: break;
     }
 }
@@ -1563,6 +1631,44 @@ SType Sema::builtinReturn(const std::string& name, const std::vector<SType>& arg
             return optionOf(makeType(SK::Text));
         case Builtin::Args:
             return listOf(makeType(SK::Text));
+        case Builtin::Pow: {
+            if (args.size() >= 2 && args[0].kind == SK::Int && args[1].kind == SK::Int)
+                return makeType(SK::Int);
+            return makeType(SK::Float);
+        }
+        case Builtin::Round:
+            return makeType(SK::Int);
+        case Builtin::Log:
+        case Builtin::Exp:
+        case Builtin::Sin:
+        case Builtin::Cos:
+        case Builtin::Tan:
+            return makeType(SK::Float);
+        case Builtin::Join:
+            return makeType(SK::Text);
+        case Builtin::HexEncode:
+        case Builtin::Base64Encode:
+        case Builtin::PathJoin:
+            return makeType(SK::Text);
+        case Builtin::ToJson:
+        case Builtin::HexDecode:
+        case Builtin::Base64Decode:
+        case Builtin::CurrentDir:
+        case Builtin::RunCommand:
+            return resultOf(makeType(SK::Text), makeType(SK::Text));
+        case Builtin::ParseJson:
+            return resultOf(makeType(SK::Unknown), makeType(SK::Text));
+        case Builtin::ListDir:
+            return resultOf(listOf(makeType(SK::Text)), makeType(SK::Text));
+        case Builtin::FileExists:
+            return makeType(SK::Bool);
+        case Builtin::RemoveFile:
+        case Builtin::MakeDir:
+            return resultOf(makeType(SK::Unit), makeType(SK::Text));
+        case Builtin::TimestampSec:
+            return makeType(SK::Int);
+        case Builtin::SleepMs:
+            return makeType(SK::Unit);
         default:
             return makeType(SK::Unit);
     }
@@ -1669,6 +1775,8 @@ SType Sema::builtinMethodReturn(const SType& recv, const std::string& method,
             if (method == "长度" || method == "字节长度" || method == "字符数") { arity(0, 0); return makeType(SK::Int); }
             if (method == "切片") { arity(1, 2); return makeType(SK::Text); }
             if (method == "包含" || method == "开头是" || method == "结尾是") { arity(1, 1); return makeType(SK::Bool); }
+            if (method == "查找") { arity(1, 1); return optionOf(makeType(SK::Int)); }
+            if (method == "去前缀" || method == "去后缀") { arity(1, 1); return makeType(SK::Text); }
             if (method == "分割") { arity(1, 1); return listOf(makeType(SK::Text)); }
             if (method == "替换") { arity(2, 2); return makeType(SK::Text); }
             if (method == "转大写" || method == "转小写" || method == "去空白") { arity(0, 0); return makeType(SK::Text); }
@@ -1700,6 +1808,9 @@ SType Sema::builtinMethodReturn(const SType& recv, const std::string& method,
             if (method == "切片") { arity(1, 2); return recv; }
             if (method == "反转") { arity(0, 0); return recv; }
             if (method == "转列表") { arity(0, 0); return recv; }
+            if (method == "排序") { arity(0, 0); return recv; }
+            if (method == "查找") { arity(1, 1); return optionOf(makeType(SK::Int)); }
+            if (method == "合并") { arity(1, 1); return recv; }
             handled = false;
             return makeType(SK::Unknown);
         }
@@ -1708,6 +1819,7 @@ SType Sema::builtinMethodReturn(const SType& recv, const std::string& method,
             SType vt = recv.args.size() > 1 ? recv.args[1] : makeType(SK::Unknown);
             if (method == "插入" || method == "设置") { arity(2, 2); return makeType(SK::Unit); }
             if (method == "获取") { arity(1, 1); return optionOf(vt); }
+            if (method == "获取或") { arity(2, 2); return vt; }
             if (method == "包含") { arity(1, 1); return makeType(SK::Bool); }
             if (method == "删除") { arity(1, 1); return optionOf(vt); }
             if (method == "清空") { arity(0, 0); return makeType(SK::Unit); }
@@ -1891,6 +2003,40 @@ SType Sema::checkMethodCall(MethodCallExpr* mc) {
                         sug.empty() ? "" : "你是否想写 '" + sug[0] + "'？");
             return makeType(SK::Unknown);
         }
+    }
+    if (lookupT.kind == SK::Dynamic) {
+        auto tit = traitMethods_.find(lookupT.name);
+        if (tit == traitMethods_.end()) {
+            std::vector<std::string> cands;
+            for (const auto& kv : traitDecls_) cands.push_back(kv.first);
+            auto sug = suggestNames(lookupT.name, cands);
+            diag_.error("李E3011", mc->methodLoc,
+                        "动态分发引用了未知特征 '" + lookupT.name + "'",
+                        sug.empty() ? "请确认特征已声明" : "你是否想写 '" + sug[0] + "'？");
+            return makeType(SK::Unknown);
+        }
+        auto mit = tit->second.find(mc->method);
+        if (mit != tit->second.end()) {
+            const MethodSig& sig = mit->second;
+            size_t expected = sig.params.size() > 0 ? sig.params.size() - 1 : 0;
+            if (argTypes.size() != expected) {
+                diag_.error("李E3018", mc->loc,
+                            "特征方法 '" + lookupT.name + "." + mc->method + "' 需要 " +
+                            std::to_string(expected) + " 个参数，但提供了 " +
+                            std::to_string(argTypes.size()) + " 个");
+            }
+            for (size_t i = 0; i < argTypes.size() && i + 1 < sig.params.size(); ++i) {
+                expectAssignable(sig.params[i + 1], argTypes[i], mc->args[i]->loc,
+                                 "特征方法 '" + mc->method + "' 的第 " + std::to_string(i + 1) + " 个参数");
+            }
+            return sig.ret;
+        }
+        std::vector<std::string> names = methodNamesFor(lookupT);
+        auto sug = suggestNames(mc->method, names);
+        diag_.error("李E3017", mc->methodLoc,
+                    "特征 '" + lookupT.name + "' 没有方法 '" + mc->method + "'",
+                    sug.empty() ? "" : "你是否想写 '" + sug[0] + "'？");
+        return makeType(SK::Unknown);
     }
     if (recvT.kind == SK::Unknown) return makeType(SK::Unknown);
     {

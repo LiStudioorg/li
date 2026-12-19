@@ -79,6 +79,7 @@ private:
     std::unordered_map<std::string, StructDecl*> structDecls_;
     std::unordered_map<std::string, EnumDecl*> enumDecls_;
     std::unordered_map<std::string, TraitDecl*> traitDecls_;
+    std::unordered_map<std::string, std::unordered_map<std::string, MethodSig>> traitMethods_;
     std::unordered_map<std::string, FnDecl*> fnDecls_;
     struct MethodDeclEntry {
         FnDecl* fn = nullptr;

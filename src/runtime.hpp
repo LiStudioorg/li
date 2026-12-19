@@ -116,6 +116,7 @@ private:
     bool gcStress_ = false;
     bool failed_ = false;
     int displayDepth_ = 0;
+    std::vector<GcObject*> displayActive_;
 
     std::vector<Frame> frames_;
     std::vector<Value> tempRoots_;
@@ -177,6 +178,8 @@ private:
     // 值工具
     std::string display(Value v, bool debug);
     std::string displayValue(Value v, bool debug, int depth);
+    bool toJson(Value v, std::string& out, std::string& err);
+    bool parseJsonText(const std::string& text, Value& out, std::string& err);
     std::string formatWithSpec(Value v, const std::string& spec);
     bool valuesEqual(Value a, Value b, int depth = 0) const;
     int compareValues(Value a, Value b, bool& ok) const;

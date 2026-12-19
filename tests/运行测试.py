@@ -66,7 +66,7 @@ def positive_tests(binary, update_expected):
                 check(f"正向用例 {base} 输出匹配", out == expected,
                       f"期望：\n{expected}\n实际：\n{out}")
             # 关键用例在 GC 压力模式下输出必须一致
-            if base in ("02_arithmetic", "05_structs_enums", "06_collections", "08_closures", "09_errors_options", "13_casts_traits_display"):
+            if base in ("02_arithmetic", "05_structs_enums", "06_collections", "08_closures", "09_errors_options", "13_casts_traits_display", "14_stdlib_traits"):
                 rc2, out2, err2 = run(
                     binary,
                     ["--缓存=关闭", "--GC压力", str(case)],

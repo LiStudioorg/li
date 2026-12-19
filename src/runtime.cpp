@@ -3,15 +3,27 @@
 #include "ast.hpp"
 #include "builtins.hpp"
 #include <algorithm>
+#include <cerrno>
 #include <climits>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <functional>
+#include <thread>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <sys/wait.h>
+#endif
 
 namespace li {
 
 namespace {
+
+namespace fs = std::filesystem;
 
 std::string trimText(const std::string& s) {
     size_t a = 0, b = s.size();
@@ -214,6 +226,272 @@ bool isUtf8Boundary(const std::string& s, size_t pos) {
     if (pos == 0 || pos >= s.size()) return true;
     return ((unsigned char)s[pos] & 0xC0) != 0x80;
 }
+
+// 显示/序列化期间的活动对象守卫：用于检测循环引用
+struct ActiveObjectGuard {
+    std::vector<GcObject*>& active;
+    explicit ActiveObjectGuard(std::vector<GcObject*>& a, GcObject* obj) : active(a) {
+        active.push_back(obj);
+    }
+    ~ActiveObjectGuard() { active.pop_back(); }
+};
+
+std::string hexEncode(const std::string& in) {
+    static const char* digits = "0123456789abcdef";
+    std::string out;
+    out.reserve(in.size() * 2);
+    for (unsigned char c : in) {
+        out.push_back(digits[c >> 4]);
+        out.push_back(digits[c & 0x0F]);
+    }
+    return out;
+}
+
+bool hexDecode(const std::string& in, std::string& out, std::string& err) {
+    auto val = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    if (in.size() % 2 != 0) {
+        err = "十六进制文本长度必须为偶数";
+        return false;
+    }
+    out.clear();
+    out.reserve(in.size() / 2);
+    for (size_t i = 0; i < in.size(); i += 2) {
+        int hi = val(in[i]), lo = val(in[i + 1]);
+        if (hi < 0 || lo < 0) {
+            err = "十六进制文本包含非法字符";
+            return false;
+        }
+        out.push_back((char)((hi << 4) | lo));
+    }
+    return true;
+}
+
+std::string base64Encode(const std::string& in) {
+    static const char* table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve(((in.size() + 2) / 3) * 4);
+    size_t i = 0;
+    while (i + 2 < in.size()) {
+        uint32_t n = ((uint32_t)(unsigned char)in[i] << 16) |
+                     ((uint32_t)(unsigned char)in[i + 1] << 8) |
+                     (uint32_t)(unsigned char)in[i + 2];
+        out.push_back(table[(n >> 18) & 63]);
+        out.push_back(table[(n >> 12) & 63]);
+        out.push_back(table[(n >> 6) & 63]);
+        out.push_back(table[n & 63]);
+        i += 3;
+    }
+    if (i < in.size()) {
+        uint32_t n = (uint32_t)(unsigned char)in[i] << 16;
+        if (i + 1 < in.size()) n |= (uint32_t)(unsigned char)in[i + 1] << 8;
+        out.push_back(table[(n >> 18) & 63]);
+        out.push_back(table[(n >> 12) & 63]);
+        out.push_back(i + 1 < in.size() ? table[(n >> 6) & 63] : '=');
+        out.push_back('=');
+    }
+    return out;
+}
+
+bool base64Decode(const std::string& in, std::string& out, std::string& err) {
+    auto val = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z') return c - 'A';
+        if (c >= 'a' && c <= 'z') return c - 'a' + 26;
+        if (c >= '0' && c <= '9') return c - '0' + 52;
+        if (c == '+') return 62;
+        if (c == '/') return 63;
+        return -1;
+    };
+    if (in.size() % 4 != 0) {
+        err = "Base64 文本长度必须为 4 的倍数";
+        return false;
+    }
+    out.clear();
+    out.reserve((in.size() / 4) * 3);
+    for (size_t i = 0; i < in.size(); i += 4) {
+        bool last = (i + 4 == in.size());
+        int v0 = val(in[i]), v1 = val(in[i + 1]);
+        if (v0 < 0 || v1 < 0) {
+            err = "Base64 文本包含非法字符";
+            return false;
+        }
+        char c2 = in[i + 2], c3 = in[i + 3];
+        if (c2 == '=') {
+            if (!last || c3 != '=') {
+                err = "Base64 填充位置非法";
+                return false;
+            }
+            out.push_back((char)((v0 << 2) | (v1 >> 4)));
+            continue;
+        }
+        int v2 = val(c2);
+        if (v2 < 0) {
+            err = "Base64 文本包含非法字符";
+            return false;
+        }
+        if (c3 == '=') {
+            if (!last) {
+                err = "Base64 填充位置非法";
+                return false;
+            }
+            out.push_back((char)((v0 << 2) | (v1 >> 4)));
+            out.push_back((char)(((v1 & 15) << 4) | (v2 >> 2)));
+            continue;
+        }
+        int v3 = val(c3);
+        if (v3 < 0) {
+            err = "Base64 文本包含非法字符";
+            return false;
+        }
+        out.push_back((char)((v0 << 2) | (v1 >> 4)));
+        out.push_back((char)(((v1 & 15) << 4) | (v2 >> 2)));
+        out.push_back((char)(((v2 & 3) << 6) | v3));
+    }
+    return true;
+}
+
+std::string jsonEscape(const std::string& s) {
+    std::string out = "\"";
+    for (unsigned char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\b': out += "\\b"; break;
+            case '\f': out += "\\f"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (c < 0x20) {
+                    char buf[8];
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    out += buf;
+                } else {
+                    out.push_back((char)c);
+                }
+        }
+    }
+    out += "\"";
+    return out;
+}
+
+struct JsonWriter {
+    const Program& prog;
+    std::vector<GcObject*> active;
+    std::string err;
+
+    explicit JsonWriter(const Program& p) : prog(p) {}
+
+    bool write(Value v, int depth, std::string& out) {
+        if (!err.empty()) return false;
+        if (depth > 128) {
+            err = "JSON 序列化嵌套过深";
+            return false;
+        }
+        switch (v.kind) {
+            case VK::Unit: out += "null"; return true;
+            case VK::Bool: out += v.b ? "true" : "false"; return true;
+            case VK::Int: out += std::to_string(v.i); return true;
+            case VK::Float:
+                if (!std::isfinite(v.f)) {
+                    err = "JSON 不支持非有限浮点数";
+                    return false;
+                }
+                out += formatDouble(v.f);
+                return true;
+            case VK::Char: out += jsonEscape(utf8Encode(v.ch)); return true;
+            case VK::Obj: break;
+        }
+        if (!v.obj) { out += "null"; return true; }
+        if (v.obj->kind == OKind::Text) {
+            out += jsonEscape(static_cast<TextObj*>(v.obj)->data);
+            return true;
+        }
+        if (v.obj->kind == OKind::Closure) {
+            err = "JSON 不支持函数值";
+            return false;
+        }
+        if (std::find(active.begin(), active.end(), v.obj) != active.end()) {
+            err = "JSON 序列化检测到循环引用";
+            return false;
+        }
+        ActiveObjectGuard guard(active, v.obj);
+        switch (v.obj->kind) {
+            case OKind::List: {
+                auto* l = static_cast<ListObj*>(v.obj);
+                out.push_back('[');
+                for (size_t i = 0; i < l->items.size(); ++i) {
+                    if (i) out.push_back(',');
+                    if (!write(l->items[i], depth + 1, out)) return false;
+                }
+                out.push_back(']');
+                return true;
+            }
+            case OKind::Map: {
+                auto* m = static_cast<MapObj*>(v.obj);
+                out.push_back('{');
+                for (size_t i = 0; i < m->items.size(); ++i) {
+                    if (!m->items[i].first.isObj(OKind::Text)) {
+                        err = "JSON 对象的键必须为文本";
+                        return false;
+                    }
+                    if (i) out.push_back(',');
+                    out += jsonEscape(static_cast<TextObj*>(m->items[i].first.obj)->data);
+                    out.push_back(':');
+                    if (!write(m->items[i].second, depth + 1, out)) return false;
+                }
+                out.push_back('}');
+                return true;
+            }
+            case OKind::Box: {
+                return write(static_cast<BoxObj*>(v.obj)->inner, depth + 1, out);
+            }
+            case OKind::Struct: {
+                auto* st = static_cast<StructObj*>(v.obj);
+                if (st->typeId >= prog.types.size()) {
+                    err = "JSON 序列化的结构类型信息无效";
+                    return false;
+                }
+                const TypeInfo& ti = prog.types[st->typeId];
+                out.push_back('{');
+                for (size_t i = 0; i < st->fields.size(); ++i) {
+                    if (i) out.push_back(',');
+                    std::string fname = i < ti.fields.size() ? ti.fields[i] : ("字段" + std::to_string(i));
+                    out += jsonEscape(fname);
+                    out.push_back(':');
+                    if (!write(st->fields[i], depth + 1, out)) return false;
+                }
+                out.push_back('}');
+                return true;
+            }
+            case OKind::Enum: {
+                auto* en = static_cast<EnumObj*>(v.obj);
+                const TypeInfo* ti = en->typeId < prog.types.size() ? &prog.types[en->typeId] : nullptr;
+                std::string vname = (ti && en->tag >= 0 && en->tag < (int)ti->variantNames.size())
+                                        ? ti->variantNames[(size_t)en->tag]
+                                        : ("变体" + std::to_string(en->tag));
+                out += "{\"变体\":";
+                out += jsonEscape(vname);
+                out += ",\"载荷\":[";
+                for (size_t i = 0; i < en->payload.size(); ++i) {
+                    if (i) out.push_back(',');
+                    if (!write(en->payload[i], depth + 1, out)) return false;
+                }
+                out += "]}";
+                return true;
+            }
+            case OKind::Text:
+            case OKind::Closure:
+                break;
+        }
+        err = "JSON 序列化遇到不支持的值";
+        return false;
+    }
+};
 
 } // namespace
 
@@ -445,6 +723,11 @@ std::string VM::displayValue(Value v, bool debug, int depth) {
         case VK::Obj: break;
     }
     if (!v.obj) return "()";
+    // 循环引用检测：同一个 GC 对象在显示递归栈中再次出现时输出占位标记，
+    // 避免自引用列表、映射、盒或结构字段导致无限递归。
+    if (std::find(displayActive_.begin(), displayActive_.end(), v.obj) != displayActive_.end())
+        return "<循环>";
+    ActiveObjectGuard activeGuard(displayActive_, v.obj);
     // 用户结构/枚举可定义 显示（或 显示文本）与 调试显示 方法，
     // 插值、打印、调试打印与格式化会自动调用；选项/结果为内置枚举不参与。
     if ((v.obj->kind == OKind::Struct || v.obj->kind == OKind::Enum) &&
@@ -548,6 +831,270 @@ std::string VM::displayValue(Value v, bool debug, int depth) {
         }
     }
     return "()";
+}
+
+bool VM::toJson(Value v, std::string& out, std::string& err) {
+    JsonWriter writer(prog_);
+    out.clear();
+    bool ok = writer.write(v, 0, out);
+    if (!ok) err = writer.err.empty() ? "JSON 序列化失败" : writer.err;
+    return ok;
+}
+
+bool VM::parseJsonText(const std::string& text, Value& out, std::string& err) {
+    size_t pos = 0;
+    err.clear();
+    auto fail = [&](const std::string& msg) -> bool {
+        if (err.empty())
+            err = "JSON 解析失败（位置 " + std::to_string(pos) + "）：" + msg;
+        return false;
+    };
+    auto skipWs = [&]() {
+        while (pos < text.size() &&
+               (text[pos] == ' ' || text[pos] == '\t' || text[pos] == '\r' || text[pos] == '\n'))
+            ++pos;
+    };
+    auto hexVal = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+        return -1;
+    };
+    std::function<bool(uint32_t&)> parseHex4 = [&](uint32_t& cp) -> bool {
+        if (pos + 4 > text.size()) return fail("Unicode 转义不完整");
+        cp = 0;
+        for (int i = 0; i < 4; ++i) {
+            int h = hexVal(text[pos + (size_t)i]);
+            if (h < 0) return fail("Unicode 转义包含非法十六进制字符");
+            cp = (cp << 4) | (uint32_t)h;
+        }
+        pos += 4;
+        return true;
+    };
+    std::function<bool(Value&)> parseString = [&](Value& result) -> bool {
+        if (pos >= text.size() || text[pos] != '"') return fail("期望字符串");
+        ++pos;
+        std::string content;
+        while (pos < text.size()) {
+            unsigned char c = (unsigned char)text[pos];
+            if (c == '"') {
+                ++pos;
+                result = Value::object(newText(content));
+                return true;
+            }
+            if (c < 0x20) return fail("字符串中出现未转义的控制字符");
+            if (c != '\\') {
+                content.push_back((char)c);
+                ++pos;
+                continue;
+            }
+            ++pos;
+            if (pos >= text.size()) return fail("转义序列不完整");
+            char esc = text[pos++];
+            switch (esc) {
+                case '"': content.push_back('"'); break;
+                case '\\': content.push_back('\\'); break;
+                case '/': content.push_back('/'); break;
+                case 'b': content.push_back('\b'); break;
+                case 'f': content.push_back('\f'); break;
+                case 'n': content.push_back('\n'); break;
+                case 'r': content.push_back('\r'); break;
+                case 't': content.push_back('\t'); break;
+                case 'u': {
+                    uint32_t cp = 0;
+                    if (!parseHex4(cp)) return false;
+                    if (cp >= 0xD800 && cp <= 0xDBFF) {
+                        if (pos + 2 > text.size() || text[pos] != '\\' || text[pos + 1] != 'u')
+                            return fail("高位代理项后缺少低位代理项");
+                        pos += 2;
+                        uint32_t lo = 0;
+                        if (!parseHex4(lo)) return false;
+                        if (lo < 0xDC00 || lo > 0xDFFF) return fail("低位代理项无效");
+                        cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                    } else if (cp >= 0xDC00 && cp <= 0xDFFF) {
+                        return fail("出现孤立低位代理项");
+                    }
+                    content += utf8Encode(cp);
+                    break;
+                }
+                default:
+                    return fail("未知的转义序列");
+            }
+        }
+        return fail("字符串未闭合");
+    };
+    std::function<bool(Value&, int)> parseValue;
+    parseValue = [&](Value& result, int depth) -> bool {
+        if (depth > 128) return fail("嵌套过深");
+        skipWs();
+        if (pos >= text.size()) return fail("意外的输入结束");
+        char c = text[pos];
+        if (c == '"') return parseString(result);
+        if (c == '{') {
+            ++pos;
+            MapObj* map = newMap();
+            Value mv = Value::object(map);
+            rootPush(mv);
+            skipWs();
+            if (pos < text.size() && text[pos] == '}') {
+                ++pos;
+                result = mv;
+                rootPop();
+                return true;
+            }
+            for (;;) {
+                skipWs();
+                if (pos >= text.size() || text[pos] != '"') {
+                    rootPop();
+                    return fail("对象的键必须为字符串");
+                }
+                Value key;
+                if (!parseString(key)) {
+                    rootPop();
+                    return false;
+                }
+                rootPush(key);
+                skipWs();
+                if (pos >= text.size() || text[pos] != ':') {
+                    rootPop();
+                    rootPop();
+                    return fail("对象的键后缺少 ':'");
+                }
+                ++pos;
+                Value val;
+                if (!parseValue(val, depth + 1)) {
+                    rootPop();
+                    rootPop();
+                    return false;
+                }
+                const std::string& ktext = static_cast<TextObj*>(key.obj)->data;
+                bool replaced = false;
+                for (auto& kv : map->items) {
+                    if (kv.first.isObj(OKind::Text) &&
+                        static_cast<TextObj*>(kv.first.obj)->data == ktext) {
+                        kv.second = val;
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) map->items.push_back({key, val});
+                rootPop();
+                skipWs();
+                if (pos < text.size() && text[pos] == ',') {
+                    ++pos;
+                    continue;
+                }
+                if (pos < text.size() && text[pos] == '}') {
+                    ++pos;
+                    result = mv;
+                    rootPop();
+                    return true;
+                }
+                rootPop();
+                return fail("对象成员之间缺少 ',' 或 '}'");
+            }
+        }
+        if (c == '[') {
+            ++pos;
+            ListObj* list = newList();
+            Value lv = Value::object(list);
+            rootPush(lv);
+            skipWs();
+            if (pos < text.size() && text[pos] == ']') {
+                ++pos;
+                result = lv;
+                rootPop();
+                return true;
+            }
+            for (;;) {
+                Value elem;
+                if (!parseValue(elem, depth + 1)) {
+                    rootPop();
+                    return false;
+                }
+                list->items.push_back(elem);
+                skipWs();
+                if (pos < text.size() && text[pos] == ',') {
+                    ++pos;
+                    continue;
+                }
+                if (pos < text.size() && text[pos] == ']') {
+                    ++pos;
+                    result = lv;
+                    rootPop();
+                    return true;
+                }
+                rootPop();
+                return fail("数组元素之间缺少 ',' 或 ']'");
+            }
+        }
+        if (text.compare(pos, 4, "true") == 0) {
+            pos += 4;
+            result = Value::boolean(true);
+            return true;
+        }
+        if (text.compare(pos, 5, "false") == 0) {
+            pos += 5;
+            result = Value::boolean(false);
+            return true;
+        }
+        if (text.compare(pos, 4, "null") == 0) {
+            pos += 4;
+            result = Value::unit();
+            return true;
+        }
+        if (c == '-' || (c >= '0' && c <= '9')) {
+            size_t start = pos;
+            if (text[pos] == '-') ++pos;
+            if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
+                return fail("数字格式无效");
+            if (text[pos] == '0') {
+                ++pos;
+                if (pos < text.size() && text[pos] >= '0' && text[pos] <= '9')
+                    return fail("数字不能包含前导零");
+            } else {
+                while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+            }
+            bool isFloat = false;
+            if (pos < text.size() && text[pos] == '.') {
+                isFloat = true;
+                ++pos;
+                if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
+                    return fail("小数点后缺少数字");
+                while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+            }
+            if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+                isFloat = true;
+                ++pos;
+                if (pos < text.size() && (text[pos] == '+' || text[pos] == '-')) ++pos;
+                if (pos >= text.size() || text[pos] < '0' || text[pos] > '9')
+                    return fail("指数部分缺少数字");
+                while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') ++pos;
+            }
+            std::string token = text.substr(start, pos - start);
+            if (!isFloat) {
+                int64_t iv = 0;
+                if (parseIntString(token, iv)) {
+                    result = Value::integer(iv);
+                    return true;
+                }
+            }
+            errno = 0;
+            char* end = nullptr;
+            double dv = std::strtod(token.c_str(), &end);
+            if (!end || *end != '\0' || !std::isfinite(dv))
+                return fail("数值超出范围或格式无效");
+            result = Value::floating(dv);
+            return true;
+        }
+        return fail("非法字符 '" + std::string(1, c) + "'");
+    };
+    Value parsed;
+    if (!parseValue(parsed, 0)) return false;
+    skipWs();
+    if (pos != text.size()) return fail("值后存在多余内容");
+    out = parsed;
+    return true;
 }
 
 bool VM::valueToIndex(Value v, int64_t& out) const {
@@ -892,6 +1439,19 @@ bool VM::execBuiltin(int builtinId, const std::vector<Value>& args, Value& out, 
     auto argText = [&](size_t i) -> std::string {
         return i < args.size() ? display(args[i], false) : std::string();
     };
+    auto makeFailedResult = [&](const std::string& msg) -> Value {
+        Value errv = Value::object(newText(msg));
+        rootPush(errv);
+        Value r = makeResult(false, errv);
+        rootPop();
+        return r;
+    };
+    auto makeOkResult = [&](Value v) -> Value {
+        rootPush(v);
+        Value r = makeResult(true, v);
+        rootPop();
+        return r;
+    };
     switch (b) {
         case Builtin::Print:
         case Builtin::DebugPrint: {
@@ -1159,6 +1719,335 @@ bool VM::execBuiltin(int builtinId, const std::vector<Value>& args, Value& out, 
             out = Value::object(newText(formatted));
             return true;
         }
+        case Builtin::Pow: {
+            if (args.size() != 2) { fail("李R1019", "幂 需要 2 个参数", line); return false; }
+            if (args[0].kind == VK::Int && args[1].kind == VK::Int) {
+                int64_t exp = args[1].i;
+                if (exp < 0) {
+                    fail("李R1019", "整数 幂 的指数不能为负数", line);
+                    return false;
+                }
+                int64_t base = args[0].i;
+                int64_t result = 1;
+                int64_t cur = base;
+                bool ovf = false;
+                while (exp > 0) {
+                    if (exp & 1) {
+                        int64_t z = 0;
+#if defined(__GNUC__) || defined(__clang__)
+                        if (__builtin_mul_overflow(result, cur, &z)) ovf = true;
+#else
+                        z = (int64_t)((uint64_t)result * (uint64_t)cur);
+#endif
+                        result = z;
+                    }
+                    exp >>= 1;
+                    if (exp > 0) {
+                        int64_t z = 0;
+#if defined(__GNUC__) || defined(__clang__)
+                        if (__builtin_mul_overflow(cur, cur, &z)) ovf = true;
+#else
+                        z = (int64_t)((uint64_t)cur * (uint64_t)cur);
+#endif
+                        cur = z;
+                    }
+                }
+                if (ovf && overflowCheck_) {
+                    fail("李R1020", "整数 幂 运算溢出", line);
+                    return false;
+                }
+                out = Value::integer(result);
+                return true;
+            }
+            double x = 0.0, y = 0.0;
+            if (!numericToDouble(args[0], x) || !numericToDouble(args[1], y)) {
+                fail("李R1019", "幂 需要数值参数", line);
+                return false;
+            }
+            out = Value::floating(std::pow(x, y));
+            return true;
+        }
+        case Builtin::Round: {
+            if (args.size() != 1) { fail("李R1019", "四舍五入 需要 1 个参数", line); return false; }
+            if (args[0].kind == VK::Int) { out = args[0]; return true; }
+            double x = 0.0;
+            if (!numericToDouble(args[0], x) || !std::isfinite(x)) {
+                fail("李R1019", "四舍五入 需要有限数值参数", line);
+                return false;
+            }
+            double r = std::round(x);
+            if (!(r >= -9223372036854775808.0 && r < 9223372036854775808.0)) {
+                fail("李R1020", "四舍五入结果超出整数范围", line);
+                return false;
+            }
+            out = Value::integer((int64_t)r);
+            return true;
+        }
+        case Builtin::Log:
+        case Builtin::Exp:
+        case Builtin::Sin:
+        case Builtin::Cos:
+        case Builtin::Tan: {
+            if (args.size() != 1) { fail("李R1019", "数学函数 需要 1 个参数", line); return false; }
+            double x = 0.0;
+            if (!numericToDouble(args[0], x)) {
+                fail("李R1019", "数学函数 需要数值参数", line);
+                return false;
+            }
+            double r = 0.0;
+            if (b == Builtin::Log) {
+                if (x <= 0.0) {
+                    fail("李R1021", "对数 的参数必须为正数", line);
+                    return false;
+                }
+                r = std::log(x);
+            } else if (b == Builtin::Exp) r = std::exp(x);
+            else if (b == Builtin::Sin) r = std::sin(x);
+            else if (b == Builtin::Cos) r = std::cos(x);
+            else r = std::tan(x);
+            out = Value::floating(r);
+            return true;
+        }
+        case Builtin::Join: {
+            if (args.size() != 2 || !args[0].isObj(OKind::List) || !args[1].isObj(OKind::Text)) {
+                fail("李R1019", "连接 需要 列表 与 文本分隔符", line);
+                return false;
+            }
+            auto* list = static_cast<ListObj*>(args[0].obj);
+            const std::string& sep = static_cast<TextObj*>(args[1].obj)->data;
+            std::string result;
+            for (size_t i = 0; i < list->items.size(); ++i) {
+                if (i) result += sep;
+                result += display(list->items[i], false);
+                if (failed_) return false;
+            }
+            out = Value::object(newText(result));
+            return true;
+        }
+        case Builtin::HexEncode: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "十六进制编码 需要 文本 参数", line);
+                return false;
+            }
+            out = Value::object(newText(hexEncode(static_cast<TextObj*>(args[0].obj)->data)));
+            return true;
+        }
+        case Builtin::HexDecode: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "十六进制解码 需要 文本 参数", line);
+                return false;
+            }
+            std::string decoded, err;
+            if (!hexDecode(static_cast<TextObj*>(args[0].obj)->data, decoded, err)) {
+                out = makeFailedResult(err);
+                return true;
+            }
+            out = makeOkResult(Value::object(newText(decoded)));
+            return true;
+        }
+        case Builtin::Base64Encode: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "Base64编码 需要 文本 参数", line);
+                return false;
+            }
+            out = Value::object(newText(base64Encode(static_cast<TextObj*>(args[0].obj)->data)));
+            return true;
+        }
+        case Builtin::Base64Decode: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "Base64解码 需要 文本 参数", line);
+                return false;
+            }
+            std::string decoded, err;
+            if (!base64Decode(static_cast<TextObj*>(args[0].obj)->data, decoded, err)) {
+                out = makeFailedResult(err);
+                return true;
+            }
+            out = makeOkResult(Value::object(newText(decoded)));
+            return true;
+        }
+        case Builtin::ToJson: {
+            if (args.size() != 1) { fail("李R1019", "转JSON 需要 1 个参数", line); return false; }
+            std::string json, err;
+            if (!toJson(args[0], json, err)) {
+                out = makeFailedResult(err);
+                return true;
+            }
+            out = makeOkResult(Value::object(newText(json)));
+            return true;
+        }
+        case Builtin::ParseJson: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "解析JSON 需要 文本 参数", line);
+                return false;
+            }
+            Value parsed;
+            std::string err;
+            if (!parseJsonText(static_cast<TextObj*>(args[0].obj)->data, parsed, err)) {
+                out = makeFailedResult(err);
+                return true;
+            }
+            out = makeOkResult(parsed);
+            return true;
+        }
+        case Builtin::FileExists: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "文件存在 需要 文本路径", line);
+                return false;
+            }
+            std::error_code ec;
+            bool exists = fs::exists(fs::path(static_cast<TextObj*>(args[0].obj)->data), ec);
+            out = Value::boolean(exists && !ec);
+            return true;
+        }
+        case Builtin::RemoveFile: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "删除文件 需要 文本路径", line);
+                return false;
+            }
+            const std::string& path = static_cast<TextObj*>(args[0].obj)->data;
+            std::error_code ec;
+            bool removed = fs::remove(fs::path(path), ec);
+            if (ec) {
+                out = makeFailedResult("删除文件失败：" + ec.message());
+                return true;
+            }
+            if (!removed) {
+                out = makeFailedResult("文件不存在：'" + path + "'");
+                return true;
+            }
+            out = makeOkResult(Value::unit());
+            return true;
+        }
+        case Builtin::MakeDir: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "创建目录 需要 文本路径", line);
+                return false;
+            }
+            const std::string& path = static_cast<TextObj*>(args[0].obj)->data;
+            if (path.empty()) {
+                out = makeFailedResult("目录路径不能为空");
+                return true;
+            }
+            std::error_code ec;
+            fs::create_directories(fs::path(path), ec);
+            if (ec) {
+                out = makeFailedResult("创建目录失败：" + ec.message());
+                return true;
+            }
+            out = makeOkResult(Value::unit());
+            return true;
+        }
+        case Builtin::ListDir: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "目录列表 需要 文本路径", line);
+                return false;
+            }
+            const std::string& path = static_cast<TextObj*>(args[0].obj)->data;
+            std::error_code ec;
+            fs::directory_iterator it(fs::path(path), ec);
+            if (ec) {
+                out = makeFailedResult("读取目录失败：" + ec.message());
+                return true;
+            }
+            std::vector<std::string> names;
+            fs::directory_iterator end;
+            while (it != end) {
+                names.push_back(it->path().filename().string());
+                it.increment(ec);
+                if (ec) {
+                    out = makeFailedResult("读取目录失败：" + ec.message());
+                    return true;
+                }
+            }
+            std::sort(names.begin(), names.end());
+            ListObj* list = newList();
+            Value lv = Value::object(list);
+            rootPush(lv);
+            for (const auto& name : names) {
+                list->items.push_back(Value::object(newText(name)));
+            }
+            Value r = makeResult(true, lv);
+            rootPop();
+            out = r;
+            return true;
+        }
+        case Builtin::PathJoin: {
+            if (args.size() != 2 || !args[0].isObj(OKind::Text) || !args[1].isObj(OKind::Text)) {
+                fail("李R1019", "路径拼接 需要 2 个 文本 参数", line);
+                return false;
+            }
+            const std::string& a = static_cast<TextObj*>(args[0].obj)->data;
+            const std::string& b = static_cast<TextObj*>(args[1].obj)->data;
+            std::string joined;
+            if (a.empty()) joined = b;
+            else if (b.empty()) joined = a;
+            else if (a.back() == '/' || a.back() == '\\') joined = a + b;
+            else joined = a + "/" + b;
+            out = Value::object(newText(joined));
+            return true;
+        }
+        case Builtin::CurrentDir: {
+            std::error_code ec;
+            fs::path p = fs::current_path(ec);
+            if (ec) {
+                out = makeFailedResult("无法获取当前目录：" + ec.message());
+                return true;
+            }
+            out = makeOkResult(Value::object(newText(p.string())));
+            return true;
+        }
+        case Builtin::TimestampSec: {
+            auto secs = std::chrono::duration_cast<std::chrono::seconds>(
+                            std::chrono::system_clock::now().time_since_epoch())
+                            .count();
+            out = Value::integer((int64_t)secs);
+            return true;
+        }
+        case Builtin::SleepMs: {
+            if (args.size() != 1 || args[0].kind != VK::Int || args[0].i < 0) {
+                fail("李R1019", "休眠毫秒 需要非负整数", line);
+                return false;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(args[0].i));
+            out = Value::unit();
+            return true;
+        }
+        case Builtin::RunCommand: {
+            if (args.size() != 1 || !args[0].isObj(OKind::Text)) {
+                fail("李R1019", "执行命令 需要 文本 参数", line);
+                return false;
+            }
+            const std::string& cmd = static_cast<TextObj*>(args[0].obj)->data;
+#ifdef _WIN32
+            FILE* fp = _popen(cmd.c_str(), "rb");
+#else
+            FILE* fp = popen(cmd.c_str(), "r");
+#endif
+            if (!fp) {
+                out = makeFailedResult("无法执行命令");
+                return true;
+            }
+            std::string output;
+            char buf[4096];
+            size_t n = 0;
+            while ((n = std::fread(buf, 1, sizeof(buf), fp)) > 0) output.append(buf, n);
+#ifdef _WIN32
+            int status = _pclose(fp);
+            bool ok = (status == 0);
+            int exitCode = status;
+#else
+            int status = pclose(fp);
+            bool ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+            int exitCode = WIFEXITED(status) ? WEXITSTATUS(status) : status;
+#endif
+            if (ok) {
+                out = makeOkResult(Value::object(newText(output)));
+            } else {
+                out = makeFailedResult("命令执行失败（退出码 " + std::to_string(exitCode) + "）：" + output);
+            }
+            return true;
+        }
         default:
             fail("李R1016", "未实现的内置函数", line);
             return false;
@@ -1220,6 +2109,34 @@ bool VM::invokeBuiltinMethod(Value recv, const std::string& method,
                     else if (method == "开头是") r = s.rfind(sub, 0) == 0;
                     else r = s.size() >= sub.size() && s.compare(s.size() - sub.size(), sub.size(), sub) == 0;
                     setOut(Value::boolean(r));
+                    return true;
+                }
+                if (method == "查找") {
+                    if (!arity(1, 1)) return true;
+                    if (!args[0].isObj(OKind::Text)) { fail("李R1019", "查找 需要 文本 参数", line); return true; }
+                    const std::string& sub = static_cast<TextObj*>(args[0].obj)->data;
+                    size_t p = s.find(sub);
+                    if (p == std::string::npos) {
+                        setOut(makeOption(false, Value::unit()));
+                    } else {
+                        setOut(makeOption(true, Value::integer((int64_t)p)));
+                    }
+                    return true;
+                }
+                if (method == "去前缀" || method == "去后缀") {
+                    if (!arity(1, 1)) return true;
+                    if (!args[0].isObj(OKind::Text)) { fail("李R1019", method + " 需要 文本 参数", line); return true; }
+                    const std::string& aff = static_cast<TextObj*>(args[0].obj)->data;
+                    std::string out = s;
+                    if (method == "去前缀") {
+                        if (s.size() >= aff.size() && s.compare(0, aff.size(), aff) == 0)
+                            out = s.substr(aff.size());
+                    } else {
+                        if (s.size() >= aff.size() &&
+                            s.compare(s.size() - aff.size(), aff.size(), aff) == 0)
+                            out = s.substr(0, s.size() - aff.size());
+                    }
+                    setOut(Value::object(newText(out)));
                     return true;
                 }
                 if (method == "分割") {
@@ -1439,6 +2356,54 @@ bool VM::invokeBuiltinMethod(Value recv, const std::string& method,
                     setOut(Value::object(nl));
                     return true;
                 }
+                if (method == "查找") {
+                    if (!arity(1, 1)) return true;
+                    for (size_t i = 0; i < l->items.size(); ++i) {
+                        if (valuesEqual(l->items[i], args[0])) {
+                            setOut(makeOption(true, Value::integer((int64_t)i)));
+                            return true;
+                        }
+                    }
+                    setOut(makeOption(false, Value::unit()));
+                    return true;
+                }
+                if (method == "排序") {
+                    if (!arity(0, 0)) return true;
+                    ListObj* nl = newList();
+                    nl->items = l->items;
+                    for (size_t i = 1; i < nl->items.size(); ++i) {
+                        Value key = nl->items[i];
+                        size_t j = i;
+                        while (j > 0) {
+                            bool ok = false;
+                            int c = compareValues(nl->items[j - 1], key, ok);
+                            if (!ok) {
+                                fail("李R1013", "排序 需要可比较的元素", line);
+                                return true;
+                            }
+                            if (c <= 0) break;
+                            nl->items[j] = nl->items[j - 1];
+                            --j;
+                        }
+                        nl->items[j] = key;
+                    }
+                    setOut(Value::object(nl));
+                    return true;
+                }
+                if (method == "合并") {
+                    if (!arity(1, 1)) return true;
+                    if (!args[0].isObj(OKind::List)) {
+                        fail("李R1019", "合并 需要 列表 参数", line);
+                        return true;
+                    }
+                    auto* other = static_cast<ListObj*>(args[0].obj);
+                    ListObj* nl = newList();
+                    nl->items.reserve(l->items.size() + other->items.size());
+                    nl->items.insert(nl->items.end(), l->items.begin(), l->items.end());
+                    nl->items.insert(nl->items.end(), other->items.begin(), other->items.end());
+                    setOut(Value::object(nl));
+                    return true;
+                }
                 return false;
             }
             case OKind::Map: {
@@ -1461,6 +2426,13 @@ bool VM::invokeBuiltinMethod(Value recv, const std::string& method,
                     int idx = findKey(args[0]);
                     if (idx >= 0) setOut(makeOption(true, m->items[(size_t)idx].second));
                     else setOut(makeOption(false, Value::unit()));
+                    return true;
+                }
+                if (method == "获取或") {
+                    if (!arity(2, 2)) return true;
+                    int idx = findKey(args[0]);
+                    if (idx >= 0) setOut(m->items[(size_t)idx].second);
+                    else setOut(args[1]);
                     return true;
                 }
                 if (method == "包含") {

@@ -1421,11 +1421,21 @@ void Codegen::collectTypes() {
 }
 
 void Codegen::registerFunctions() {
+    std::unordered_map<std::string, TraitDecl*> traitMap;
+    for (auto& d : mod.decls) {
+        if (d.kind == DeclKind::Trait && d.traitDecl) traitMap[d.traitDecl->name] = d.traitDecl.get();
+    }
     for (auto& d : mod.decls) {
         if (d.kind == DeclKind::Impl && d.implDecl) {
             ImplDecl* im = d.implDecl.get();
+            std::set<std::string> occupiedNames;
+            auto existingMethods = methodId.find(im->typeName);
+            if (existingMethods != methodId.end()) {
+                for (const auto& entry : existingMethods->second) occupiedNames.insert(entry.first);
+            }
             for (auto& m : im->methods) {
                 if (m.name.empty()) continue;
+                occupiedNames.insert(m.name);
                 int id = addFunction(im->typeName + "." + m.name, (int)m.params.size());
                 fnId[im->typeName + "." + m.name] = id;
                 methodId[im->typeName][m.name] = id;
@@ -1434,6 +1444,23 @@ void Codegen::registerFunctions() {
                     prog.types[tit->second].methods.push_back({m.name, id});
                 }
                 tasks_.push_back(Task{id, &m, im->typeName});
+            }
+            // 特征默认方法：未显式覆盖时按实现类型生成对应方法函数
+            if (!im->traitName.empty()) {
+                auto tit = traitMap.find(im->traitName);
+                if (tit != traitMap.end()) {
+                    for (auto& tm : tit->second->methods) {
+                        if (tm.name.empty() || !tm.body || occupiedNames.count(tm.name)) continue;
+                        int id = addFunction(im->typeName + "." + tm.name, (int)tm.params.size());
+                        fnId[im->typeName + "." + tm.name] = id;
+                        methodId[im->typeName][tm.name] = id;
+                        auto ty = typeId.find(im->typeName);
+                        if (ty != typeId.end()) {
+                            prog.types[ty->second].methods.push_back({tm.name, id});
+                        }
+                        tasks_.push_back(Task{id, &tm, im->typeName});
+                    }
+                }
             }
         }
     }
