@@ -115,6 +115,7 @@ private:
     bool overflowCheck_ = false;
     bool gcStress_ = false;
     bool failed_ = false;
+    int displayDepth_ = 0;
 
     std::vector<Frame> frames_;
     std::vector<Value> tempRoots_;
@@ -174,8 +175,9 @@ private:
     bool execBuiltin(int builtinId, const std::vector<Value>& args, Value& out, int line);
 
     // 值工具
-    std::string display(Value v, bool debug) const;
-    std::string formatWithSpec(Value v, const std::string& spec) const;
+    std::string display(Value v, bool debug);
+    std::string displayValue(Value v, bool debug, int depth);
+    std::string formatWithSpec(Value v, const std::string& spec);
     bool valuesEqual(Value a, Value b, int depth = 0) const;
     int compareValues(Value a, Value b, bool& ok) const;
     bool valueToIndex(Value v, int64_t& out) const;

@@ -429,8 +429,125 @@ Value VM::cloneValue(Value v, int depth) {
     return v;
 }
 
-std::string VM::display(Value v, bool debug) const {
-    return valueDisplay(prog_, v, debug, 0);
+std::string VM::display(Value v, bool debug) {
+    return displayValue(v, debug, 0);
+}
+
+std::string VM::displayValue(Value v, bool debug, int depth) {
+    if (depth > 32) return "…";
+    if (failed_) return "";
+    switch (v.kind) {
+        case VK::Unit: return "()";
+        case VK::Bool: return v.b ? "真" : "假";
+        case VK::Int: return std::to_string(v.i);
+        case VK::Float: return formatDouble(v.f);
+        case VK::Char: return utf8Encode(v.ch);
+        case VK::Obj: break;
+    }
+    if (!v.obj) return "()";
+    // 用户结构/枚举可定义 显示（或 显示文本）与 调试显示 方法，
+    // 插值、打印、调试打印与格式化会自动调用；选项/结果为内置枚举不参与。
+    if ((v.obj->kind == OKind::Struct || v.obj->kind == OKind::Enum) &&
+        v.obj->typeId >= 2 && v.obj->typeId < prog_.types.size() && displayDepth_ < 8) {
+        const TypeInfo& ti = prog_.types[v.obj->typeId];
+        const char* orderNormal[] = {"显示", "显示文本"};
+        const char* orderDebug[] = {"调试显示", "调试", "显示", "显示文本"};
+        const char* const* order = debug ? orderDebug : orderNormal;
+        size_t count = debug ? 4 : 2;
+        for (size_t k = 0; k < count; ++k) {
+            const std::string& wanted = order[k];
+            for (const auto& m : ti.methods) {
+                if (m.first != wanted) continue;
+                if (m.second < 0 || m.second >= (int)prog_.funcs.size()) return "";
+                ++displayDepth_;
+                size_t base = frames_.size();
+                std::vector<Value> args{v};
+                invokeFunction(m.second, std::move(args), -1, nullptr);
+                if (!failed_) runLoop(base);
+                Value rv = lastResult_;
+                --displayDepth_;
+                if (failed_) return "";
+                if (rv.isObj(OKind::Text)) return static_cast<TextObj*>(rv.obj)->data;
+                return displayValue(rv, debug, depth + 1);
+            }
+        }
+    }
+    switch (v.obj->kind) {
+        case OKind::Text: {
+            const std::string& s = static_cast<TextObj*>(v.obj)->data;
+            return debug ? escapeText(s) : s;
+        }
+        case OKind::List: {
+            auto* l = static_cast<ListObj*>(v.obj);
+            std::string s = "[";
+            for (size_t i = 0; i < l->items.size(); ++i) {
+                if (i) s += ", ";
+                s += displayValue(l->items[i], debug, depth + 1);
+                if (failed_) return "";
+            }
+            s += "]";
+            return s;
+        }
+        case OKind::Map: {
+            auto* m = static_cast<MapObj*>(v.obj);
+            std::string s = "{";
+            for (size_t i = 0; i < m->items.size(); ++i) {
+                if (i) s += ", ";
+                s += displayValue(m->items[i].first, true, depth + 1);
+                s += ": ";
+                s += displayValue(m->items[i].second, debug, depth + 1);
+                if (failed_) return "";
+            }
+            s += "}";
+            return s;
+        }
+        case OKind::Box: {
+            auto* b = static_cast<BoxObj*>(v.obj);
+            return "盒(" + displayValue(b->inner, debug, depth + 1) + ")";
+        }
+        case OKind::Closure: return "<函数>";
+        case OKind::Struct: {
+            auto* st = static_cast<StructObj*>(v.obj);
+            std::string name = st->typeId < prog_.types.size() ? prog_.types[st->typeId].name : "结构";
+            std::string s = name + " { ";
+            for (size_t i = 0; i < st->fields.size(); ++i) {
+                if (i) s += ", ";
+                std::string fname = (st->typeId < prog_.types.size() &&
+                                     i < prog_.types[st->typeId].fields.size())
+                                        ? prog_.types[st->typeId].fields[i]
+                                        : ("字段" + std::to_string(i));
+                s += fname + ": " + displayValue(st->fields[i], debug, depth + 1);
+                if (failed_) return "";
+            }
+            s += " }";
+            return s;
+        }
+        case OKind::Enum: {
+            auto* en = static_cast<EnumObj*>(v.obj);
+            const TypeInfo* ti = en->typeId < prog_.types.size() ? &prog_.types[en->typeId] : nullptr;
+            std::string vname = (ti && en->tag >= 0 && en->tag < (int)ti->variantNames.size())
+                                    ? ti->variantNames[en->tag]
+                                    : ("变体" + std::to_string(en->tag));
+            if (en->typeId == 0) {
+                if (en->tag == 0) return "无";
+                return "有(" + displayValue(en->payload.empty() ? Value::unit() : en->payload[0], debug, depth + 1) + ")";
+            }
+            if (en->typeId == 1) {
+                Value pl = en->payload.empty() ? Value::unit() : en->payload[0];
+                return vname + "(" + displayValue(pl, debug, depth + 1) + ")";
+            }
+            if (en->payload.empty()) return vname;
+            std::string s = vname + "(";
+            for (size_t i = 0; i < en->payload.size(); ++i) {
+                if (i) s += ", ";
+                s += displayValue(en->payload[i], debug, depth + 1);
+                if (failed_) return "";
+            }
+            s += ")";
+            return s;
+        }
+    }
+    return "()";
 }
 
 bool VM::valueToIndex(Value v, int64_t& out) const {
@@ -572,7 +689,7 @@ int VM::compareValues(Value a, Value b, bool& ok) const {
     }
 }
 
-std::string VM::formatWithSpec(Value v, const std::string& spec) const {
+std::string VM::formatWithSpec(Value v, const std::string& spec) {
     int width = 0;
     int precision = -1;
     std::string align;   // 左 / 右 / 中
@@ -622,7 +739,7 @@ std::string VM::formatWithSpec(Value v, const std::string& spec) const {
     if (zeroFill && !fillExplicit) fill = "0";
     std::string text;
     if (debug) {
-        text = valueDisplay(prog_, v, true, 0);
+        text = displayValue(v, true, 0);
     } else if (v.kind == VK::Int) {
         if (base == 10) {
             bool neg = v.i < 0;
@@ -649,8 +766,9 @@ std::string VM::formatWithSpec(Value v, const std::string& spec) const {
             text = "+" + text;
         }
     } else {
-        text = valueDisplay(prog_, v, false, 0);
+        text = displayValue(v, false, 0);
     }
+    if (failed_) return "";
     if (width > 0) {
         size_t len = utf8Length(text);
         if ((int)len < width) {
@@ -779,7 +897,10 @@ bool VM::execBuiltin(int builtinId, const std::vector<Value>& args, Value& out, 
         case Builtin::DebugPrint: {
             bool dbg = b == Builtin::DebugPrint;
             std::string buffer;
-            for (const auto& v : args) buffer += display(v, dbg);
+            for (const auto& v : args) {
+                buffer += display(v, dbg);
+                if (failed_) return false;
+            }
             buffer.push_back('\n');
             std::fwrite(buffer.data(), 1, buffer.size(), stdout);
             std::fflush(stdout);
@@ -1033,7 +1154,9 @@ bool VM::execBuiltin(int builtinId, const std::vector<Value>& args, Value& out, 
                 return false;
             }
             std::string spec = static_cast<TextObj*>(args[1].obj)->data;
-            out = Value::object(newText(formatWithSpec(args[0], spec)));
+            std::string formatted = formatWithSpec(args[0], spec);
+            if (failed_) return false;
+            out = Value::object(newText(formatted));
             return true;
         }
         default:
@@ -1973,8 +2096,15 @@ void VM::runLoop(size_t base) {
                 Value src = reg(ins.a);
                 CastKind ck = (CastKind)ins.imm;
                 int target = ins.c; // 1 浮点、2 整数、3 字符、4 文本
+                bool tryMode = (ck == CastKind::Try);
                 Value out;
                 bool ok = true;
+                std::string attemptErr;
+                auto bad = [&](const std::string& msg) {
+                    ok = false;
+                    if (tryMode) { if (attemptErr.empty()) attemptErr = msg; }
+                    else fail("李R1027", msg, curLine);
+                };
                 auto textOf = [&]() -> const std::string* {
                     return src.isObj(OKind::Text) ? &static_cast<TextObj*>(src.obj)->data : nullptr;
                 };
@@ -1998,18 +2128,16 @@ void VM::runLoop(size_t base) {
                         double dv = 0;
                         if (parseFloatString(*s, dv)) out = Value::floating(dv);
                         else if (parseIntString(*s, iv)) out = Value::floating((double)iv);
-                        else { ok = false; fail("李R1027", "无法将文本转换为浮点：'" + *s + "'", curLine); }
+                        else bad("无法将文本转换为浮点：'" + *s + "'");
                     } else {
-                        ok = false;
-                        fail("李R1027", "不能将 " + typeNameOf(src) + " 转换为 浮点", curLine);
+                        bad("不能将 " + typeNameOf(src) + " 转换为 浮点");
                     }
                 } else if (target == 2) {
                     if (src.kind == VK::Int) out = src;
                     else if (src.kind == VK::Float) {
                         if (!doubleToInt(src.f)) {
-                            ok = false;
-                            fail("李R1027", ck == CastKind::Truncate ? "截断转换超出整数范围"
-                                                                      : "转换结果超出整数范围或为 NaN", curLine);
+                            bad(ck == CastKind::Truncate ? "截断转换超出整数范围"
+                                                         : "转换结果超出整数范围或为 NaN");
                         }
                     } else if (src.kind == VK::Char) {
                         out = Value::integer((int64_t)src.ch);
@@ -2018,55 +2146,64 @@ void VM::runLoop(size_t base) {
                         double dv = 0;
                         if (parseIntString(*s, iv)) out = Value::integer(iv);
                         else if (parseFloatString(*s, dv)) {
-                            if (!doubleToInt(dv)) {
-                                ok = false;
-                                fail("李R1027", "转换结果超出整数范围", curLine);
-                            }
+                            if (!doubleToInt(dv)) bad("转换结果超出整数范围");
                         } else {
-                            ok = false;
-                            fail("李R1027", "无法将文本转换为整数：'" + *s + "'", curLine);
+                            bad("无法将文本转换为整数：'" + *s + "'");
                         }
                     } else {
-                        ok = false;
-                        fail("李R1027", "不能将 " + typeNameOf(src) + " 转换为 整数", curLine);
+                        bad("不能将 " + typeNameOf(src) + " 转换为 整数");
                     }
                 } else if (target == 3) {
                     if (src.kind == VK::Char) {
                         out = src;
                     } else if (src.kind == VK::Int) {
-                        if (!toChar(src.i)) { ok = false; fail("李R1027", "整数超出 Unicode 码点范围", curLine); }
+                        if (!toChar(src.i)) bad("整数超出 Unicode 码点范围");
                     } else if (src.kind == VK::Float) {
                         double t = std::trunc(src.f);
-                        if (std::isnan(t) || !toChar((int64_t)t)) {
-                            ok = false;
-                            fail("李R1027", "浮点值不能转换为有效字符", curLine);
-                        }
+                        if (std::isnan(t) || !toChar((int64_t)t)) bad("浮点值不能转换为有效字符");
                     } else if (const std::string* s = textOf()) {
                         auto cps = utf8Decode(*s);
-                        if (cps.empty()) { ok = false; fail("李R1027", "空文本不能转换为字符", curLine); }
+                        if (cps.empty()) bad("空文本不能转换为字符");
                         else out = Value::character(cps[0]);
                     } else {
-                        ok = false;
-                        fail("李R1027", "不能将 " + typeNameOf(src) + " 转换为 字符", curLine);
+                        bad("不能将 " + typeNameOf(src) + " 转换为 字符");
                     }
                 } else if (target == 4) {
                     if (src.isObj(OKind::Text)) out = src;
                     else if (src.kind != VK::Unit && src.kind != VK::Obj) {
                         out = Value::object(newText(display(src, false)));
+                        if (failed_) ok = false;
                     } else {
-                        ok = false;
-                        fail("李R1027", "不能将 " + typeNameOf(src) + " 转换为 文本", curLine);
+                        bad("不能将 " + typeNameOf(src) + " 转换为 文本");
                     }
                 } else {
                     // 无目标信息时按旧规则处理（缓存兼容与内部转换）
                     if (src.kind == VK::Int) out = src;
                     else if (src.kind == VK::Float) {
-                        if (!doubleToInt(src.f)) { ok = false; fail("李R1027", "转换结果超出整数范围或为 NaN", curLine); }
+                        if (!doubleToInt(src.f)) bad("转换结果超出整数范围或为 NaN");
                     } else if (src.kind == VK::Char) out = Value::integer((int64_t)src.ch);
                     else if (src.isObj(OKind::Text)) out = src;
-                    else { ok = false; fail("李R1027", "不支持该类型转换，源类型为 " + typeNameOf(src), curLine); }
+                    else bad("不支持该类型转换，源类型为 " + typeNameOf(src));
                 }
-                if (ok) setReg(ins.dst, out);
+                if (tryMode) {
+                    if (!failed_) {
+                        if (ok) {
+                            bool isObjOut = out.kind == VK::Obj;
+                            if (isObjOut) rootPush(out);
+                            Value res = makeResult(true, out);
+                            if (isObjOut) rootPop();
+                            setReg(ins.dst, res);
+                        } else {
+                            Value err = Value::object(newText(attemptErr));
+                            rootPush(err);
+                            Value res = makeResult(false, err);
+                            rootPop();
+                            setReg(ins.dst, res);
+                        }
+                    }
+                } else if (ok) {
+                    setReg(ins.dst, out);
+                }
                 break;
             }
             case Op::GetTag: {

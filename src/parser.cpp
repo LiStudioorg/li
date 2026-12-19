@@ -645,7 +645,7 @@ int Parser::binaryPrec(const Token& t, BinOp& op) {
 }
 
 ExprPtr Parser::parseBinary(int minPrec) {
-    ExprPtr left = parseUnary();
+    ExprPtr left = parseCast();
     for (;;) {
         BinOp op;
         int prec = binaryPrec(peek(), op);
@@ -669,7 +669,7 @@ ExprPtr Parser::parseUnary() {
         else if (k == TK::Tilde) op = UnaryOp::BitNot;
         return std::make_unique<UnaryExpr>(loc, op, std::move(operand));
     }
-    return parseCast();
+    return parsePostfix();
 }
 
 bool Parser::parseCastKeyword(CastKind& kind, SourceLoc& loc) {
@@ -687,7 +687,8 @@ bool Parser::parseCastKeyword(CastKind& kind, SourceLoc& loc) {
 }
 
 ExprPtr Parser::parseCast() {
-    ExprPtr e = parsePostfix();
+    // 优先级：后缀 > 一元 > 转换 > 乘除，符合规格第 1/2/3 层定义
+    ExprPtr e = parseUnary();
     for (;;) {
         CastKind kind;
         SourceLoc loc;

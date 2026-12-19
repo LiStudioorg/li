@@ -289,6 +289,14 @@ void Sema::collectDecls() {
             }
             enumDecls_[name] = d.enumDecl.get();
             typeDecls[name] = makeNamed(SK::Enum, name);
+        } else if (d.kind == DeclKind::Trait && d.traitDecl) {
+            const std::string& name = d.traitDecl->name;
+            if (name.empty()) continue;
+            if (traitDecls_.count(name)) {
+                diag_.error("李E3003", d.traitDecl->loc, "特征 '" + name + "' 重复定义");
+                continue;
+            }
+            traitDecls_[name] = d.traitDecl.get();
         }
     }
     // 解析结构字段与枚举变体
@@ -340,6 +348,20 @@ void Sema::collectDecls() {
             fnDecls_[fn->name] = fn;
         } else if (d.kind == DeclKind::Impl && d.implDecl) {
             ImplDecl* im = d.implDecl.get();
+            const TraitDecl* traitDecl = nullptr;
+            if (!im->traitName.empty()) {
+                auto tit = traitDecls_.find(im->traitName);
+                if (tit == traitDecls_.end()) {
+                    std::vector<std::string> cands;
+                    for (const auto& kv : traitDecls_) cands.push_back(kv.first);
+                    auto sug = suggestNames(im->traitName, cands);
+                    diag_.error("李E3011", im->loc, "未知特征 '" + im->traitName + "'",
+                                sug.empty() ? "请检查特征名拼写，或确认已声明对应的 特征"
+                                            : "你是否想写 '" + sug[0] + "'？");
+                    continue;
+                }
+                traitDecl = tit->second;
+            }
             if (!typeDecls.count(im->typeName)) {
                 auto cands = std::vector<std::string>();
                 for (const auto& kv : typeDecls) cands.push_back(kv.first);
@@ -371,6 +393,33 @@ void Sema::collectDecls() {
                 entry.selfType = im->typeName;
                 entry.generics = im->generics;
                 methodDecls_.push_back(std::move(entry));
+            }
+            // 校验特征实现契约：必需方法齐全且参数数量一致
+            if (traitDecl) {
+                for (const auto& tm : traitDecl->methods) {
+                    if (tm.name.empty()) continue;
+                    const FnDecl* implFn = nullptr;
+                    for (const auto& m : im->methods) {
+                        if (m.name == tm.name) { implFn = &m; break; }
+                    }
+                    if (!implFn) {
+                        if (!tm.body) {
+                            diag_.error("李E3019", im->loc,
+                                        "类型 '" + im->typeName + "' 未实现特征 '" + traitDecl->name +
+                                            "' 的必需方法 '" + tm.name + "'",
+                                        "请在 实现 " + traitDecl->name + " 为 " + im->typeName +
+                                            " 块中补充定义 定义 " + tm.name + "(...)");
+                        }
+                        continue;
+                    }
+                    if (implFn->params.size() != tm.params.size()) {
+                        diag_.error("李E3018", implFn->loc,
+                                    "方法 '" + im->typeName + "." + tm.name + "' 参数数量与特征 '" +
+                                        traitDecl->name + "' 不一致：期望 " +
+                                        std::to_string(tm.params.size()) + " 个，实际为 " +
+                                        std::to_string(implFn->params.size()) + " 个");
+                    }
+                }
             }
             popGenerics();
         } else if (d.kind == DeclKind::Import) {
@@ -1092,6 +1141,8 @@ SType Sema::checkExpr(Expr* e) {
                                 "不支持从 " + typeToString(from) + " 到 " + typeToString(to) + " 的类型转换");
                 }
             }
+            // 尝试转换失败不触发运行时错误，而是返回 结果<T, 文本>
+            if (c->castKind == CastKind::Try) return resultOf(to, makeType(SK::Text));
             return to;
         }
         case Expr::Kind::Range: {
