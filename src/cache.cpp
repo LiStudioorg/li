@@ -183,7 +183,10 @@ std::string Cache::memoryKey(const CacheKey& key) const {
 
 std::string Cache::filePath(const CacheKey& key) const {
     std::filesystem::path p(partitionDir(key));
-    p /= (hex64(key.sourceHash) + "-" + hex64(key.optionsHash) + ".licache");
+    std::string name = hex64(key.sourceHash) + "-" + hex64(key.optionsHash);
+    if (key.depHash != 0) name += "-" + hex64(key.depHash);
+    name += ".licache";
+    p /= name;
     return p.string();
 }
 

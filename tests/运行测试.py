@@ -256,6 +256,99 @@ def cache_tests(binary):
         check("LI_CACHE_DIR 生效", rc == 0 and (tmp / "env缓存").exists(), f"rc={rc}\n{err}")
 
 
+def module_tests(binary):
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        (tmp / "数学.李").write_text(
+            '公开 定义 平方(x: 整数) -> 整数 { 返回 x * x }\n'
+            '公开 结构 点 { x: 整数, y: 整数 }\n'
+            '公开 枚举 颜色 { 红, 绿 }\n'
+            '公开 定义 名称(c: 颜色) -> 文本 {\n'
+            '    匹配 c { 颜色.红 => "红", 颜色.绿 => "绿", }\n'
+            '}\n',
+            encoding="utf-8",
+        )
+        (tmp / "重导出.李").write_text('公开 导入 数学\n', encoding="utf-8")
+        main = tmp / "主.李"
+        main.write_text(
+            '导入 数学\n'
+            '导入 数学.平方 为 方\n'
+            '从 数学 导入 { 原点不存在, 点 }\n',
+            encoding="utf-8",
+        )
+        # 缺失公开导出应报模块错误并指向主文件
+        rc, out, err = run(binary, ["--缓存=关闭", str(main)], cwd=tmp)
+        check("模块缺失公开导出报错", rc == 1 and "[李E2010]" in err and "没有公开导出" in err,
+              f"rc={rc}\n{err}")
+        main.write_text(
+            '导入 数学\n'
+            '导入 数学.平方 为 方\n'
+            '从 数学 导入 { 点, 名称, 颜色 }\n'
+            '设 p: 数学.点 = 数学.点 { x: 3, y: 4 }\n'
+            '设 c = 颜色.绿\n'
+            '打印("平方={数学.平方(5)} 别名={方(6)} 颜色={名称(c)} 点=({p.x},{p.y})")\n'
+            '匹配 p { 数学.点 { x: x, y: y } => 打印("字段={x + y}") }\n',
+            encoding="utf-8",
+        )
+        rc, out, err = run(binary, ["--缓存=关闭", str(main)], cwd=tmp)
+        expected = "平方=25 别名=36 颜色=绿 点=(3,4)\n字段=7\n"
+        check("文件模块导入与限定访问", rc == 0 and out == expected,
+              f"rc={rc}\n实际：{out}\nstderr={err}")
+
+        (tmp / "用重导出.李").write_text(
+            '导入 重导出 为 重\n打印("重导出={重.平方(7)}")\n', encoding="utf-8")
+        rc, out, err = run(binary, ["--缓存=关闭", str(tmp / "用重导出.李")], cwd=tmp)
+        check("模块公开重导出", rc == 0 and "重导出=49" in out, f"rc={rc}\n{out}{err}")
+
+        inline = tmp / "内联.李"
+        inline.write_text(
+            '模块 工具 {\n'
+            '    公开 定义 加倍(x: 整数) -> 整数 { 返回 辅助(x) + 辅助(x) }\n'
+            '    定义 辅助(x: 整数) -> 整数 { 返回 x }\n'
+            '    公开 结构 盒值 { 值: 整数 }\n'
+            '}\n'
+            '设 b = 工具.盒值 { 值: 工具.加倍(21) }\n'
+            '打印("内联={b.值}")\n',
+            encoding="utf-8",
+        )
+        rc, out, err = run(binary, ["--缓存=关闭", str(inline)], cwd=tmp)
+        check("内联模块声明与限定访问", rc == 0 and "内联=42" in out, f"rc={rc}\n{out}{err}")
+
+        pkg = tmp / "包"
+        (pkg / "src").mkdir(parents=True)
+        (pkg / "李包.toml").write_text('名称 = "演示"\n', encoding="utf-8")
+        (pkg / "库.李").write_text(
+            '公开 定义 问候(名: 文本) -> 文本 { 返回 "你好，" + 名 }\n', encoding="utf-8")
+        pkgmain = pkg / "src" / "主.李"
+        pkgmain.write_text(
+            '导入 包根.库\n设 名 = "李"\n打印("{库.问候(名)}")\n', encoding="utf-8")
+        rc, out, err = run(binary, ["--缓存=关闭", str(pkgmain)], cwd=tmp)
+        check("包根模块导入", rc == 0 and "你好，李" in out, f"rc={rc}\n{out}{err}")
+
+        (tmp / "环甲.李").write_text('导入 环乙\n公开 定义 甲() -> 整数 { 返回 1 }\n', encoding="utf-8")
+        (tmp / "环乙.李").write_text('导入 环甲\n公开 定义 乙() -> 整数 { 返回 2 }\n', encoding="utf-8")
+        (tmp / "环主.李").write_text('导入 环乙\n打印("{环乙.乙()}")\n', encoding="utf-8")
+        rc, out, err = run(binary, ["--缓存=关闭", str(tmp / "环主.李")], cwd=tmp)
+        check("循环导入报错", rc == 1 and "[李E2010]" in err and "循环导入" in err,
+              f"rc={rc}\n{err}")
+
+        # 依赖内容变化必须使缓存失效，且同一依赖再次执行可命中
+        dep = tmp / "依赖.李"
+        dep.write_text('公开 定义 值() -> 整数 { 返回 1 }\n', encoding="utf-8")
+        user = tmp / "用依赖.李"
+        user.write_text('导入 依赖\n打印("值={依赖.值()}")\n', encoding="utf-8")
+        root = tmp / "模块缓存"
+        env = {"LI_CACHE_LOG": "1"}
+        rc1, out1, err1 = run(binary, ["--缓存=磁盘", f"--缓存目录={root}", str(user)], cwd=tmp, env=env)
+        dep.write_text('公开 定义 值() -> 整数 { 返回 2 }\n', encoding="utf-8")
+        rc2, out2, err2 = run(binary, ["--缓存=磁盘", f"--缓存目录={root}", str(user)], cwd=tmp, env=env)
+        rc3, out3, err3 = run(binary, ["--缓存=磁盘", f"--缓存目录={root}", str(user)], cwd=tmp, env=env)
+        check("依赖变化触发缓存失效",
+              rc1 == 0 and "值=1" in out1 and rc2 == 0 and "值=2" in out2 and
+              "未命中" in err2 and rc3 == 0 and "命中磁盘缓存" in err3,
+              f"rc={rc1}/{rc2}/{rc3}\n{out1}{out2}{out3}\n{err1}{err2}{err3}")
+
+
 def repo_hygiene_tests():
     if not (ROOT / ".git").exists():
         return
@@ -309,6 +402,7 @@ def main():
     cli_tests(binary)
     format_tests(binary)
     cache_tests(binary)
+    module_tests(binary)
     repo_hygiene_tests()
     doc_hygiene_tests()
     print(f"测试完成：通过 {passed} 项，失败 {failed} 项")

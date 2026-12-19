@@ -2,6 +2,7 @@
 #pragma once
 
 #include "common.hpp"
+#include <map>
 #include <memory>
 #include <string>
 #include <utility>
@@ -170,6 +171,7 @@ struct IndexExpr : Expr {
 };
 struct StructLitExpr : Expr {
     std::string typeName;
+    std::string moduleAlias;   // 模块限定构造：别名.结构 { ... }，解析后清空
     std::vector<std::pair<std::string, SourceLoc>> fieldNames;
     std::vector<ExprPtr> fieldValues;
     SourceLoc typeLoc;
@@ -234,6 +236,7 @@ struct RangeExpr : Expr {
 // 模式节点
 struct Pattern {
     enum class Kind { Wildcard, Binding, Literal, Variant, Struct, Or };
+    std::string moduleAlias;   // 模块限定枚举模式：别名.枚举.变体
     Kind kind = Kind::Wildcard;
     SourceLoc loc;
     std::string name;          // Binding 名 / Variant 名
@@ -250,6 +253,7 @@ struct Stmt {
     enum class Kind { Let, Expr, Return, While, For, Loop, Break, Continue };
     Kind kind;
     SourceLoc loc;
+    std::string inlineOwner;   // 内联模块顶层语句所属模块名（空表示文件顶层）
     explicit Stmt(Kind k, SourceLoc l) : kind(k), loc(l) {}
     virtual ~Stmt() = default;
 };
@@ -356,6 +360,7 @@ struct ImportDecl {
 struct Decl {
     DeclKind kind;
     SourceLoc loc;
+    std::string inlineOwner;   // 内联模块声明所属模块名（空表示文件顶层）
     std::shared_ptr<FnDecl> fn;
     std::shared_ptr<StructDecl> structDecl;
     std::shared_ptr<EnumDecl> enumDecl;
@@ -365,9 +370,16 @@ struct Decl {
 };
 
 // 一个源文件解析后的模块
+struct InlineModuleMeta {
+    std::string name;
+    std::map<std::string, std::string> symbols;   // 原名称 -> 内部唯一名
+    std::map<std::string, std::string> exports;   // 公开成员 原名称 -> 内部唯一名
+};
+
 struct ModuleAst {
     std::vector<Decl> decls;
     std::vector<StmtPtr> topStmts;   // 可执行文件顶层语句（按源码顺序）
+    std::vector<InlineModuleMeta> inlineModules;
 };
 
 } // namespace li

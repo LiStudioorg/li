@@ -78,7 +78,7 @@ struct Token {
 // 词法错误通过 DiagEngine 记录，并尽量继续扫描
 class Lexer {
 public:
-    Lexer(const std::string& src, DiagEngine& diag);
+    Lexer(const std::string& src, DiagEngine& diag, int fileId = 0);
     // 扫描整个源文件，返回以 End 结尾的词法单元序列
     std::vector<Token> scanAll();
     // 扫描单个词法单元，供插值表达式片段复用
@@ -90,11 +90,12 @@ private:
     size_t pos_ = 0;
     int line_ = 1;
     int col_ = 1;
+    int fileId_ = 0;
 
     bool eof() const { return pos_ >= src_.size(); }
     unsigned char peek(size_t ahead = 0) const;
     void advanceByte();
-    SourceLoc curLoc() const { return SourceLoc{line_, col_, pos_}; }
+    SourceLoc curLoc() const { return SourceLoc{line_, col_, pos_, fileId_}; }
     bool startsWith(const char* s) const;
     bool consume(const char* s);
 

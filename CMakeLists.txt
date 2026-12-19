@@ -19,6 +19,7 @@ set(LI_SOURCES
     src/program.cpp
     src/runtime.cpp
     src/cache.cpp
+    src/modules.cpp
 )
 
 add_executable(li_cli ${LI_SOURCES})

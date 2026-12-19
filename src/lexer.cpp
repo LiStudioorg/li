@@ -111,7 +111,8 @@ bool isIdentContinueCp(uint32_t cp) {
 
 } // namespace
 
-Lexer::Lexer(const std::string& src, DiagEngine& diag) : src_(src), diag_(diag) {}
+Lexer::Lexer(const std::string& src, DiagEngine& diag, int fileId)
+    : src_(src), diag_(diag), fileId_(fileId) {}
 
 unsigned char Lexer::peek(size_t ahead) const {
     if (pos_ + ahead >= src_.size()) return 0;

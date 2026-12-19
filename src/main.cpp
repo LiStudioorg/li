@@ -4,6 +4,7 @@
 #include "codegen.hpp"
 #include "common.hpp"
 #include "lexer.hpp"
+#include "modules.hpp"
 #include "parser.hpp"
 #include "program.hpp"
 #include "runtime.hpp"
@@ -219,7 +220,16 @@ int main(int argc, char** argv) {
                             ";gc=" + (gcStress ? "1" : "0") +
                             ";fmt=licache1";
     uint64_t optionsHash = fnv1a64(optString);
+
+    DiagEngine diag;
+    ProjectLoadResult project = loadProject(filePath, src, diag);
+    if (diag.hasErrors()) {
+        diag.emit(src);
+        return 1;
+    }
+
     CacheKey key = Cache::makeKey(src.content, optionsHash, kCompilerVersion);
+    key.depHash = project.depHash;
 
     const char* cacheLogEnv = std::getenv("LI_CACHE_LOG");
     bool cacheLog = cacheLogEnv && *cacheLogEnv && std::strcmp(cacheLogEnv, "0") != 0;
@@ -228,21 +238,10 @@ int main(int argc, char** argv) {
     Program prog;
     bool loaded = cache.load(key, prog);
     if (!loaded) {
-        DiagEngine diag;
-        Lexer lexer(src.content, diag);
-        std::vector<Token> tokens = lexer.scanAll();
-
-        ModuleAst module;
+        Sema sema(project.module, diag);
+        sema.analyze();
         if (!diag.hasErrors()) {
-            Parser parser(std::move(tokens), diag);
-            module = parser.parseModule();
-        }
-        if (!diag.hasErrors()) {
-            Sema sema(module, diag);
-            sema.analyze();
-        }
-        if (!diag.hasErrors()) {
-            Codegen codegen(module, diag);
+            Codegen codegen(project.module, diag);
             prog = codegen.generate();
         }
         diag.emit(src);

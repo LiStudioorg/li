@@ -121,15 +121,61 @@ void Parser::parseTopLevel(ModuleAst& m) {
         if (at(TK::KwImpl)) { m.decls.push_back(parseImplDecl()); continue; }
         if (at(TK::KwImport)) { m.decls.push_back(parseImportDecl(false)); continue; }
         if (at(TK::KwMod)) {
-            diag_.error("李E2010", loc, "内联 模块 声明在当前实现中尚未启用",
-                        "请改用文件模块，并将导入解析列入路线图");
+            // 内联模块：模块 名称 { 声明... }；展开为带前缀的内部声明集合
             advance();
-            if (at(TK::Ident)) advance();
-            int depth = 0;
-            while (!isEnd()) {
-                if (at(TK::LBrace)) { ++depth; advance(); }
-                else if (at(TK::RBrace)) { advance(); if (depth > 0) --depth; if (depth == 0) break; }
-                else advance();
+            std::string modName;
+            if (at(TK::Ident)) modName = advance().text;
+            else diag_.error("李E2010", loc, "模块 之后期望名称");
+            expect(TK::LBrace, "'{'");
+            ModuleAst inner;
+            while (!isEnd() && !at(TK::RBrace)) {
+                if (match(TK::Semi)) continue;
+                SourceLoc iloc = here();
+                if (at(TK::KwPub)) {
+                    advance();
+                    if (at(TK::KwFn)) { inner.decls.push_back(parseFnDecl(false, false, true)); continue; }
+                    if (at(TK::KwStruct)) { inner.decls.push_back(parseStructDecl(true)); continue; }
+                    if (at(TK::KwEnum)) { inner.decls.push_back(parseEnumDecl(true)); continue; }
+                    if (at(TK::KwTrait)) { inner.decls.push_back(parseTraitDecl(true)); continue; }
+                    diag_.error("李E2002", iloc, "'公开' 之后期望声明");
+                    continue;
+                }
+                if (at(TK::KwFn)) { inner.decls.push_back(parseFnDecl(false, false, false)); continue; }
+                if (at(TK::KwStruct)) { inner.decls.push_back(parseStructDecl(false)); continue; }
+                if (at(TK::KwEnum)) { inner.decls.push_back(parseEnumDecl(false)); continue; }
+                if (at(TK::KwTrait)) { inner.decls.push_back(parseTraitDecl(false)); continue; }
+                if (at(TK::KwImpl)) { inner.decls.push_back(parseImplDecl()); continue; }
+                if (at(TK::KwImport)) { inner.decls.push_back(parseImportDecl(false)); continue; }
+                StmtPtr st = parseStmt();
+                if (st) inner.topStmts.push_back(std::move(st));
+            }
+            expect(TK::RBrace, "'}'");
+            if (!modName.empty()) {
+                std::string prefix = "内联模块" + modName + "_";
+                InlineModuleMeta meta;
+                meta.name = modName;
+                auto record = [&](const std::string& n, bool pub) {
+                    if (n.empty()) return;
+                    std::string mangled = prefix + n;
+                    meta.symbols[n] = mangled;
+                    if (pub) meta.exports[n] = mangled;
+                };
+                for (auto& d : inner.decls) {
+                    switch (d.kind) {
+                        case DeclKind::Fn: if (d.fn) record(d.fn->name, d.fn->isPub); break;
+                        case DeclKind::Struct: if (d.structDecl) record(d.structDecl->name, d.structDecl->isPub); break;
+                        case DeclKind::Enum: if (d.enumDecl) record(d.enumDecl->name, d.enumDecl->isPub); break;
+                        case DeclKind::Trait: if (d.traitDecl) record(d.traitDecl->name, d.traitDecl->isPub); break;
+                        default: break;
+                    }
+                    d.inlineOwner = modName;
+                    m.decls.push_back(std::move(d));
+                }
+                for (auto& st : inner.topStmts) {
+                    st->inlineOwner = modName;
+                    m.topStmts.push_back(std::move(st));
+                }
+                m.inlineModules.push_back(std::move(meta));
             }
             continue;
         }
@@ -179,8 +225,10 @@ void Parser::parseTopLevel(ModuleAst& m) {
             m.decls.push_back(std::move(d));
             continue;
         }
+        size_t before = pos_;
         StmtPtr st = parseStmt();
         if (st) m.topStmts.push_back(std::move(st));
+        if (pos_ == before) advance();
     }
 }
 
@@ -756,6 +804,16 @@ ExprPtr Parser::parsePostfix() {
                 break;
             }
             Token nameTok = advance();
+            // 模块限定结构体字面量：别名.结构 { ... }
+            if (allowStructLit_ && e->kind == Expr::Kind::Ident && looksLikeStructLit()) {
+                auto sl = std::make_unique<StructLitExpr>(loc);
+                sl->moduleAlias = static_cast<IdentExpr*>(e.get())->name;
+                sl->typeName = nameTok.text;
+                sl->typeLoc = nameTok.loc;
+                parseStructLitFields(*sl);
+                e = std::move(sl);
+                continue;
+            }
             if (at(TK::LParen)) {
                 auto mc = std::make_unique<MethodCallExpr>(loc);
                 mc->receiver = std::move(e);
@@ -912,6 +970,27 @@ PatPtr Parser::parsePrimaryPattern() {
     }
     if (at(TK::Ident)) {
         Token nameTok = advance();
+        // 模块限定枚举模式：别名.枚举.变体
+        if (at(TK::Dot) && peek(1).kind == TK::Ident && peek(2).kind == TK::Dot &&
+            peek(3).kind == TK::Ident) {
+            advance();
+            std::string enumName = advance().text;
+            advance();
+            auto p = std::make_unique<Pattern>();
+            p->kind = Pattern::Kind::Variant;
+            p->loc = loc;
+            p->moduleAlias = nameTok.text;
+            p->enumName = enumName;
+            p->name = advance().text;
+            if (match(TK::LParen)) {
+                while (!isEnd() && !at(TK::RParen)) {
+                    p->sub.push_back(parsePattern());
+                    if (!match(TK::Comma)) break;
+                }
+                expect(TK::RParen, "')'");
+            }
+            return p;
+        }
         if (nameTok.text == "无" && !at(TK::LParen)) {
             auto p = std::make_unique<Pattern>();
             p->kind = Pattern::Kind::Variant;
@@ -931,6 +1010,52 @@ PatPtr Parser::parsePrimaryPattern() {
                 if (!match(TK::Comma)) break;
             }
             expect(TK::RParen, "')'");
+            return p;
+        }
+        // 模块限定枚举模式：别名.枚举.变体(...)
+        if (at(TK::Dot) && peek(1).kind == TK::Ident && peek(2).kind == TK::Dot &&
+            peek(3).kind == TK::Ident) {
+            advance();
+            std::string enumName = advance().text;
+            advance();
+            auto p = std::make_unique<Pattern>();
+            p->kind = Pattern::Kind::Variant;
+            p->loc = loc;
+            p->moduleAlias = nameTok.text;
+            p->enumName = enumName;
+            p->name = advance().text;
+            if (match(TK::LParen)) {
+                while (!isEnd() && !at(TK::RParen)) {
+                    p->sub.push_back(parsePattern());
+                    if (!match(TK::Comma)) break;
+                }
+                expect(TK::RParen, "')'");
+            }
+            return p;
+        }
+        // 模块限定结构模式：别名.结构 { 字段... }
+        if (at(TK::Dot) && peek(1).kind == TK::Ident && peek(2).kind == TK::LBrace) {
+            advance();
+            Token structTok = advance();
+            auto p = std::make_unique<Pattern>();
+            p->kind = Pattern::Kind::Struct;
+            p->loc = loc;
+            p->moduleAlias = nameTok.text;
+            p->name = structTok.text;
+            advance(); // '{'
+            while (!isEnd() && !at(TK::RBrace)) {
+                if (match(TK::Comma)) continue;
+                if (match(TK::DotDot)) { p->hasRest = true; match(TK::Comma); continue; }
+                if (at(TK::Ident)) {
+                    Token fn = advance();
+                    expect(TK::Colon, "':'");
+                    p->fields.push_back({fn.text, parsePattern()});
+                } else {
+                    advance();
+                }
+                match(TK::Comma);
+            }
+            expect(TK::RBrace, "'}'");
             return p;
         }
         if (at(TK::Dot)) {

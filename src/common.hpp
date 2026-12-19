@@ -20,6 +20,7 @@ struct SourceLoc {
     int line = 1;
     int col = 1;
     size_t offset = 0;
+    int fileId = 0;   // 多文件模块编译时的源文件编号（0 为主文件）
 };
 
 // 源文件及其行索引，用于输出带上下文的诊断信息
@@ -55,6 +56,7 @@ struct Diagnostic {
     std::string code;   // 中文错误码，如 李E3001
     int line = 1;
     int col = 1;
+    int fileId = 0;
     std::string message;
     std::string hint;   // 修复建议
 };
@@ -65,6 +67,13 @@ public:
     std::vector<Diagnostic> items;
     int errorCount = 0;
     int warningCount = 0;
+    std::vector<SourceFile> sources;   // 按 fileId 索引，供多文件诊断定位
+
+    void registerSource(int fileId, const SourceFile& file) {
+        if (fileId < 0) return;
+        if ((size_t)fileId >= sources.size()) sources.resize((size_t)fileId + 1);
+        sources[(size_t)fileId] = file;
+    }
 
     void error(const std::string& code, SourceLoc loc, const std::string& msg,
                const std::string& hint = std::string()) {
@@ -73,6 +82,7 @@ public:
         d.code = code;
         d.line = loc.line;
         d.col = loc.col;
+        d.fileId = loc.fileId;
         d.message = msg;
         d.hint = hint;
         items.push_back(d);
@@ -86,6 +96,7 @@ public:
         d.code = code;
         d.line = loc.line;
         d.col = loc.col;
+        d.fileId = loc.fileId;
         d.message = msg;
         d.hint = hint;
         items.push_back(d);
@@ -94,13 +105,18 @@ public:
 
     bool hasErrors() const { return errorCount > 0; }
 
-    // 按统一格式打印全部诊断到标准错误
+    // 按统一格式打印全部诊断到标准错误；多文件时按 fileId 查找对应源码
     void emit(const SourceFile& file) const {
         for (const auto& d : items) {
+            const SourceFile* src = &file;
+            if (d.fileId >= 0 && (size_t)d.fileId < sources.size() &&
+                !sources[(size_t)d.fileId].path.empty()) {
+                src = &sources[(size_t)d.fileId];
+            }
             const char* tag = d.level == DiagLevel::Error ? "错误" : "警告";
             std::fprintf(stderr, "%s [%s] %s:%d:%d: %s\n", tag, d.code.c_str(),
-                         file.path.c_str(), d.line, d.col, d.message.c_str());
-            std::string text = file.lineText(d.line);
+                         src->path.c_str(), d.line, d.col, d.message.c_str());
+            std::string text = src->lineText(d.line);
             if (!text.empty()) {
                 std::fprintf(stderr, "  %4d | %s\n", d.line, text.c_str());
                 std::string caret;
