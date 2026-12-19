@@ -1,0 +1,130 @@
+name: 标签发行
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-assets:
+    name: 打包 ${{ matrix.triplet }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            arch: x86_64
+          - os: ubuntu-24.04-arm
+            platform: linux
+            arch: aarch64
+          - os: macos-13
+            platform: macos
+            arch: x86_64
+          - os: macos-14
+            platform: macos
+            arch: aarch64
+          - os: windows-latest
+            platform: windows
+            arch: x86_64
+          - os: windows-11-arm
+            platform: windows
+            arch: aarch64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+      - name: 配置 CMake
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - name: 构建
+        run: cmake --build build --config Release --parallel
+      - name: 打包（Unix）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          BIN="build/李"
+          [ -f "$BIN" ] || BIN="build/Release/李"
+          STAGE="dist/li-${TAG}-${{ matrix.platform }}-${{ matrix.arch }}"
+          mkdir -p "$STAGE"
+          cp "$BIN" "$STAGE/李"
+          chmod +x "$STAGE/李"
+          cp README.md "$STAGE/README.md" 2>/dev/null || true
+          tar -C dist -czf "dist/li-${TAG}-${{ matrix.platform }}-${{ matrix.arch }}.tar.gz" "li-${TAG}-${{ matrix.platform }}-${{ matrix.arch }}"
+      - name: 打包（Windows）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $bin = "build/Release/李.exe"
+          if (-not (Test-Path $bin)) { $bin = "build/李.exe" }
+          $stage = "dist/li-$tag-${{ matrix.platform }}-${{ matrix.arch }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $bin "$stage/李.exe"
+          Copy-Item README.md "$stage/README.md" -ErrorAction SilentlyContinue
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/li-$tag-${{ matrix.platform }}-${{ matrix.arch }}.zip" -Force
+      - name: 上传发行产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+          if-no-files-found: error
+
+  release:
+    name: 创建 GitHub Release
+    needs: build-assets
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+      - name: 下载全部产物
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: release-*
+          merge-multiple: true
+      - name: 生成发行说明并发布
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ls -l dist
+          cat > /tmp/发行说明.md <<EOF
+          # 李 ${TAG}
+
+          “李”语言编译器与运行时发行包（自研 C++20 前端、三地址线性 IR、寄存器字节码虚拟机、精确追踪式 GC 与分节编译缓存）。
+
+          ## 下载与安装
+
+          - 一键安装（Linux / macOS）：
+            \`\`\`bash
+            curl -fsSL https://raw.githubusercontent.com/LiStudioorg/li/main/scripts/安装.sh | bash
+            \`\`\`
+          - 指定版本：
+            \`\`\`bash
+            curl -fsSL https://raw.githubusercontent.com/LiStudioorg/li/main/scripts/安装.sh | bash -s -- --版本 ${TAG}
+            \`\`\`
+          - 手动下载：按平台与架构选择下方附件 \`li-${TAG}-<平台>-<架构>.tar.gz\`（Windows 为 \`.zip\`），解压后得到可执行文件 \`李\`（Windows 为 \`李.exe\`）。
+          - 默认安装到 \`~/.li/bin\`，缓存目录为 \`~/.li/缓存\`。
+
+          ## 校验
+
+          - 目标平台：linux / macos / windows，架构：x86_64 / aarch64。
+          - 运行 \`李 --版本\` 可查看版本与目标平台三元组。
+
+          ## 已知边界
+
+          当前实现为字节码虚拟机执行，尚未提供原生 JIT/AOT 后端、模块导入、线程/网络、过程宏与 FFI；泛型与 trait 支持处于动态退化与声明解析阶段，详见仓库 \`todo.md\` 与 \`docs/\`。
+          EOF
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file /tmp/发行说明.md
+          else
+            gh release create "$TAG" dist/* --title "李 $TAG" --notes-file /tmp/发行说明.md --verify-tag
+          fi

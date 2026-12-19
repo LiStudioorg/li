@@ -1,0 +1,27 @@
+# 规格草案不进入远程仓库，仅在本地保留
+/方案.md
+
+# 构建产物与本地缓存
+/build/
+/build-*/
+/out/
+/dist/
+/.cache/
+/缓存/
+*.o
+*.obj
+*.a
+*.so
+*.dylib
+*.exe
+*.licache
+__pycache__/
+*.pyc
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+*.swp
+*~
+.vscode/
+.idea/

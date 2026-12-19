@@ -1,0 +1,36 @@
+struct Boxed<T> {
+    value: T,
+}
+
+impl Boxed<T> {
+    fn get(self) -> T { self.value }
+}
+
+fn identity<T>(x: T) -> T { x }
+
+trait Show {
+    fn show(self) -> String;
+}
+
+struct Pair {
+    left: i64,
+    right: i64,
+}
+
+impl Pair {
+    fn sum(self) -> i64 { self.left + self.right }
+}
+
+let mut total: i64 = 0;
+for i in [1, 2, 3] {
+    if i == 2 { continue; }
+    total += i;
+}
+let flag: bool = true && !false;
+let name = "World";
+print("english: {name}, total={total}, flag={flag}");
+print("generic: {identity(7)}, {identity(\"ok\")}");
+let mut b = Boxed { value: 42 };
+print("boxed: {b.get()}");
+let p = Pair { left: 3, right: 4 };
+print("pair: {p.sum()}");
