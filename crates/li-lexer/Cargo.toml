@@ -1,0 +1,8 @@
+[package]
+name = "li-lexer"
+version = "0.1.0"
+edition = "2021"
+description = "Lexer for the Li (李) programming language"
+license = "MIT OR Apache-2.0"
+
+[dependencies]

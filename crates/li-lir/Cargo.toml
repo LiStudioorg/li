@@ -1,0 +1,14 @@
+[package]
+name = "li-lir"
+version = "0.1.0"
+edition = "2021"
+description = "Low-level three-address IR and lowering for the Li (李) language"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+li-lexer = { path = "../li-lexer" }
+li-hir = { path = "../li-hir" }
+
+[dev-dependencies]
+li-parser = { path = "../li-parser" }
+li-types = { path = "../li-types" }

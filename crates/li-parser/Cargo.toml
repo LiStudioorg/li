@@ -1,0 +1,9 @@
+[package]
+name = "li-parser"
+version = "0.1.0"
+edition = "2021"
+description = "Parser for the Li (李) programming language"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+li-lexer = { path = "../li-lexer" }

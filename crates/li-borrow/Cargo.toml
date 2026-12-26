@@ -1,0 +1,10 @@
+[package]
+name = "li-borrow"
+version = "0.1.0"
+edition = "2021"
+description = "Borrow and move checker for the Li (李) language"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+li-lexer = { path = "../li-lexer" }
+li-hir = { path = "../li-hir" }

@@ -1,0 +1,11 @@
+[package]
+name = "li-types"
+version = "0.1.0"
+edition = "2021"
+description = "Type checker for the Li (李) language"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+li-lexer = { path = "../li-lexer" }
+li-parser = { path = "../li-parser" }
+li-hir = { path = "../li-hir" }

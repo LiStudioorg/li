@@ -1,0 +1,20 @@
+[package]
+name = "li-cli"
+version = "0.1.0"
+edition = "2021"
+description = "Command-line driver for the Li (李) language"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "li"
+path = "src/main.rs"
+
+[dependencies]
+li-hir = { path = "../li-hir" }
+li-parser = { path = "../li-parser" }
+li-types = { path = "../li-types" }
+li-borrow = { path = "../li-borrow" }
+li-lir = { path = "../li-lir" }
+li-codegen-x86_64 = { path = "../li-codegen-x86_64" }
+li-runtime = { path = "../li-runtime" }
+li-linker = { path = "../li-linker" }

@@ -1,0 +1,15 @@
+[workspace]
+members = [
+    "crates/li-lexer",
+    "crates/li-parser",
+    "crates/li-hir",
+    "crates/li-types",
+    "crates/li-borrow",
+    "crates/li-lir",
+    "crates/li-codegen-x86_64",
+    "crates/li-elf",
+    "crates/li-runtime",
+    "crates/li-linker",
+    "crates/li-cli",
+]
+resolver = "2"

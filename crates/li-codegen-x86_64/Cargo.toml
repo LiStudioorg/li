@@ -1,0 +1,9 @@
+[package]
+name = "li-codegen-x86_64"
+version = "0.1.0"
+edition = "2021"
+description = "x86-64 instruction selection, linear-scan register allocation and machine-code encoding for Li (李)"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+li-lir = { path = "../li-lir" }

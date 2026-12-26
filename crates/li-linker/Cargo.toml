@@ -1,0 +1,11 @@
+[package]
+name = "li-linker"
+version = "0.1.0"
+edition = "2021"
+description = "Minimal self-contained ELF64 linker for the Li (李) language"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+li-codegen-x86_64 = { path = "../li-codegen-x86_64" }
+li-elf = { path = "../li-elf" }
+li-runtime = { path = "../li-runtime" }
