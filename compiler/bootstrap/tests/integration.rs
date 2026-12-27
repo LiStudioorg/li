@@ -463,16 +463,17 @@ fn backend_caps_table_is_consistent_and_shared_by_native_backends() {
     for t in ["bytecode", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"] {
         assert!(text.contains(t), "li caps 应列出 {}：{}", t, text);
     }
-    // 能力表前置检查：f64 程序在 x86-64 / aarch64 均被统一拒绝
+    // 能力表前置检查：x86-64 已支持 f64 标量；aarch64 仍需拒绝并指明能力类别
     let src = root().join("build/rt_caps_f64.li");
     fs::write(&src, "fn main() { let x: f64 = 1.5; if x > 0.0 { __println_i64(1); } }\n").unwrap();
-    for tgt in ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"] {
-        let r = run_li(&["build", "build/rt_caps_f64.li", "--target", tgt, "-o", "build/rt_caps_f64.out"]);
-        assert!(!r.status.success(), "f64 在 {} 上应被拒绝", tgt);
-        let e = stderr_of(&r);
-        assert!(e.contains("原生后端 M1 子集暂不支持") || e.contains("原生后端 M2 子集暂不支持"), "诊断应指明能力表：{}", e);
-        assert!(e.contains("f64浮点"), "诊断应指明 f64 能力类别：{}", e);
-    }
+    let rx = run_li(&["build", "build/rt_caps_f64.li", "--target", "x86_64-unknown-linux-gnu", "-o", "build/rt_caps_f64.x86"]);
+    assert!(rx.status.success(), "x86-64 原生应支持 f64 标量：{}", stderr_of(&rx));
+    assert!(stdout_of(&rx).contains("构建成功"), "{}", stdout_of(&rx));
+    let ra = run_li(&["build", "build/rt_caps_f64.li", "--target", "aarch64-apple-darwin", "-o", "build/rt_caps_f64.macho"]);
+    assert!(!ra.status.success(), "f64 在 aarch64 上应被拒绝");
+    let e = stderr_of(&ra);
+    assert!(e.contains("原生后端 M1 子集暂不支持") || e.contains("原生后端 M2 子集暂不支持"), "诊断应指明能力表：{}", e);
+    assert!(e.contains("f64浮点"), "诊断应指明 f64 能力类别：{}", e);
     // 同一 f64 程序在字节码（一等后端）上可运行
     let vm = run_li(&["run", "build/rt_caps_f64.li"]);
     assert!(vm.status.success(), "{}", stderr_of(&vm));

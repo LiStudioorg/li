@@ -341,6 +341,54 @@ impl Assembler {
     fn mov_rbp_rsp(&mut self) { self.emit(&[0x48, 0x89, 0xE5], "mov rbp, rsp"); }
     fn nop(&mut self) { self.emit(&[0x90], "nop"); }
 
+    // ---------- SSE2 / 标量浮点 ----------
+
+    fn sse_rr(&mut self, prefix: u8, opcode: u8, xmm: u8, rm: u8, note: &str) {
+        // prefix 66/F2 + REX.W + 0F opcode + ModRM(xmm, rm)
+        self.emit(
+            &[prefix, rex(true, xmm, 0, rm), 0x0F, opcode, 0xC0 | ((xmm & 7) << 3) | (rm & 7)],
+            &format!("{} xmm{}, xmm{}", note, xmm, rm),
+        );
+    }
+
+    /// movq xmm, r64
+    fn movq_xmm_r64(&mut self, xmm: u8, r: u8) {
+        self.emit(
+            &[0x66, rex(true, xmm, 0, r), 0x0F, 0x6E, 0xC0 | ((xmm & 7) << 3) | (r & 7)],
+            &format!("movq xmm{}, {}", xmm, reg_name(r)),
+        );
+    }
+
+    /// movq r64, xmm
+    fn movq_r64_xmm(&mut self, r: u8, xmm: u8) {
+        self.emit(
+            &[0x66, rex(true, xmm, 0, r), 0x0F, 0x7E, 0xC0 | ((xmm & 7) << 3) | (r & 7)],
+            &format!("movq {}, xmm{}", reg_name(r), xmm),
+        );
+    }
+
+    fn addsd(&mut self, a: u8, b: u8) { self.sse_rr(0xF2, 0x58, a, b, "addsd"); }
+    fn subsd(&mut self, a: u8, b: u8) { self.sse_rr(0xF2, 0x5C, a, b, "subsd"); }
+    fn mulsd(&mut self, a: u8, b: u8) { self.sse_rr(0xF2, 0x59, a, b, "mulsd"); }
+    fn divsd(&mut self, a: u8, b: u8) { self.sse_rr(0xF2, 0x5E, a, b, "divsd"); }
+    fn ucomisd(&mut self, a: u8, b: u8) { self.sse_rr(0x66, 0x2E, a, b, "ucomisd"); }
+
+    /// cvtsi2sd xmm, r64
+    fn cvtsi2sd(&mut self, xmm: u8, r: u8) {
+        self.emit(
+            &[0xF2, rex(true, xmm, 0, r), 0x0F, 0x2A, 0xC0 | ((xmm & 7) << 3) | (r & 7)],
+            &format!("cvtsi2sd xmm{}, {}", xmm, reg_name(r)),
+        );
+    }
+
+    /// cvttsd2si r64, xmm
+    fn cvttsd2si(&mut self, r: u8, xmm: u8) {
+        self.emit(
+            &[0xF2, rex(true, r, 0, xmm), 0x0F, 0x2C, 0xC0 | ((r & 7) << 3) | (xmm & 7)],
+            &format!("cvttsd2si {}, xmm{}", reg_name(r), xmm),
+        );
+    }
+
     // ---------- 字符串池（.rodata） ----------
 
     /// 把字符串放入 .rodata：返回 16 字节描述符 `{ u64 长度, u64 数据指针 }` 的符号名
@@ -733,7 +781,10 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                         a.lea_rip_sym(RAX, &sym);
                         a.mov_store(RBP, d, RAX);
                     }
-                    ConstVal::F64(_) => return Err(fail("浮点常量 f64")),
+                    ConstVal::F64(v) => {
+                        a.mov_imm64(RAX, v.to_bits() as i64);
+                        a.mov_store(RBP, d, RAX);
+                    }
                 }
             }
             LInst::Copy { dst, src } => {
@@ -778,6 +829,40 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                     LBinOp::GeI => { a.cmp_rr(RAX, RCX); a.setcc_al(CC_GE); a.movzx_rax_al(); }
                     LBinOp::AndBool => a.and_rr(RAX, RCX),
                     LBinOp::OrBool => a.or_rr(RAX, RCX),
+                    LBinOp::AddF | LBinOp::SubF | LBinOp::MulF | LBinOp::DivF => {
+                        a.movq_xmm_r64(0, RAX);
+                        a.movq_xmm_r64(1, RCX);
+                        match op {
+                            LBinOp::AddF => a.addsd(0, 1),
+                            LBinOp::SubF => a.subsd(0, 1),
+                            LBinOp::MulF => a.mulsd(0, 1),
+                            _ => a.divsd(0, 1),
+                        }
+                        a.movq_r64_xmm(RAX, 0);
+                    }
+                    LBinOp::EqF | LBinOp::NeF | LBinOp::LtF | LBinOp::LeF | LBinOp::GtF | LBinOp::GeF => {
+                        a.movq_xmm_r64(0, RAX);
+                        a.movq_xmm_r64(1, RCX);
+                        a.ucomisd(0, 1);
+                        match op {
+                            LBinOp::EqF => {
+                                // ZF=1 且 PF=0（排除 NaN）
+                                a.setcc_al(CC_E);
+                                a.emit(&[0x0F, 0x9B, 0xC1], "setnp cl"); // setnp cl
+                                a.emit(&[0x20, 0xC8], "and al, cl");
+                            }
+                            LBinOp::NeF => {
+                                a.setcc_al(CC_NE);
+                                a.emit(&[0x0F, 0x9A, 0xC1], "setp cl"); // setp cl
+                                a.emit(&[0x08, 0xC8], "or al, cl");
+                            }
+                            LBinOp::LtF => a.setcc_al(0x2), // setb
+                            LBinOp::LeF => a.setcc_al(0x6), // setbe
+                            LBinOp::GtF => a.setcc_al(0x7), // seta
+                            _ => a.setcc_al(0x3), // setae
+                        }
+                        a.movzx_rax_al();
+                    }
                     other => return Err(fail(&format!("二元运算 {:?}", other))),
                 }
                 a.mov_store(RBP, d, RAX);
@@ -792,11 +877,24 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                         a.setcc_al(CC_E);
                         a.movzx_rax_al();
                     }
-                    LUnOp::NegF => return Err(fail("浮点负号")),
+                    LUnOp::NegF => {
+                        a.mov_imm64(RCX, 0x8000_0000_0000_0000u64 as i64);
+                        a.xor_rr(RAX, RCX);
+                    }
                 }
                 a.mov_store(RBP, d, RAX);
             }
-            LInst::Cast { .. } => return Err(fail("浮点类型转换")),
+            LInst::Cast { dst, src, to_f64 } => {
+                a.mov_load(RAX, RBP, slot_off(*src));
+                if *to_f64 {
+                    a.cvtsi2sd(0, RAX);
+                    a.movq_r64_xmm(RAX, 0);
+                } else {
+                    a.movq_xmm_r64(0, RAX);
+                    a.cvttsd2si(RAX, 0);
+                }
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
             LInst::Call { dst, func, args, .. } => {
                 if args.len() > 6 {
                     return Err(fail("超过 6 个参数的函数调用"));
