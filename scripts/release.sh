@@ -10,7 +10,7 @@ VER=$(python3 -c "import tomllib;print(tomllib.load(open('li.release.toml','rb')
 TAG="${TAG:-v$VER}"
 DIST="$ROOT/build/dist"; mkdir -p "$DIST"
 bash scripts/preflight.sh
-cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
+bash scripts/bootstrap_chain.sh
 "$ROOT/compiler/bootstrap/target/release/li" run examples/hello.li
 bash scripts/make_fire_package.sh "$(date +%Y%m%d)"
 DAY="$(date +%Y%m%d)"

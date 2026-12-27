@@ -8,7 +8,7 @@
 - 新增 `scripts/bootstrap_chain.sh`、`scripts/backup.sh`、`scripts/oneclick.sh`、`scripts/release.sh`、`install.sh`：一键构建/自举/备份/发行，Release 火种包安装与自动升级（用户目录多版本布局）。
 - 新增 GitHub Actions：`release.yml` 自动发布火种包/源码包/SHA256SUMS 到 Release；`backup.yml` 每周自动备份火种包 artifact。
 - 修复 CI 工作流非法键导致启动失败；CI 锁定工具链并启用 `--locked`。
-- 火种包 `SRC` 补齐 `install.sh`、`li.release.toml`、`stdlib` 与 `libs` 兼容链接。
+- 火种包 `SRC` 补齐 `install.sh`、`li.release.toml`、`stdlib` 与 `libs` 兼容链接；`release.sh`/`backup.sh` 自动先跑 stage0→stage1→stage2 并把最新 stage1/stage2 产物打进火种包。
 
 ## [0.3.0-dev]（未发布，M3 自举施工段）
 
