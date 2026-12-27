@@ -43,7 +43,7 @@
 - [x] 官网与文档全部响应式，附 `website/README.md` / `website/README.zh.md`
 - [x] 本地通过 `npm run build`（含 `NEXT_PUBLIC_BASE_PATH=/li`），保留 `website/out/`，桌面/移动端截图检查 0 控制台错误
 - [x] 新增 `.github/workflows/pages.yml`：PR 构建校验；`main` push / `workflow_dispatch` 通过 `actions/deploy-pages` 部署
-- [ ] PR #4 合并后确认 GitHub Pages 工作流成功，并验证 https://listudioorg.github.io/li/ 英文/中文/文档页面
+- [ ] PR #5 合并后确认 GitHub Pages 工作流成功，并验证 https://listudioorg.github.io/li/ 英文/中文/文档页面
 
 > 维护规则：M1 已完成项打 `[x]` 保留作追溯；后续按 M2 → M3 → M4 顺序推进，每完成一项由其验收测试与门禁脚本背书后再勾选。
 
