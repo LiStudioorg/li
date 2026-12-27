@@ -4,6 +4,7 @@
 
 **li** is a statically typed, compiled systems language with a fully self-developed toolchain: no LLVM/MLIR and no third-party compiler libraries. It ships its own lexer/parser, type and ownership checker, LIR optimizer, AArch64 Mach-O and x86-64 ELF64 native backends, assembler/object-file/linker, and a self-hosting frontend written in li itself (`compiler/li-front`). A full-native rewrite is underway: the goal is to move the entire compilation pipeline to native binaries and remove the legacy bytecode/VM path once the native backend takes over.
 
+- Website: <https://listudioorg.github.io/li/> · Documentation: <https://listudioorg.github.io/li/docs/>
 - License: [MIT OR Apache-2.0](LICENSE)
 - Docs: [docs/](docs/) · Bootstrapping and recovery: [BOOTSTRAP.md](BOOTSTRAP.md)
 - Version: `0.3.0-dev` (M3 self-hosting milestone) · Roadmap: [ROADMAP.md](ROADMAP.md)
