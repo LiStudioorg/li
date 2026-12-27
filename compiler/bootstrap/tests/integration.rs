@@ -308,6 +308,23 @@ fn x86_64_m2_language_increments_match_vm_output() {
 }
 
 #[test]
+fn x86_64_native_strings_arrays_and_structs_match_vm() {
+    ensure_build();
+    for (src, out_name) in [
+        ("examples/native_str.li", "build/rt_x86_native_str"),
+        ("examples/native_arr_struct.li", "build/rt_x86_native_arr_struct"),
+    ] {
+        let vm = run_li(&["run", src]);
+        assert!(vm.status.success(), "VM {}: {}", src, stderr_of(&vm));
+        let b = run_li(&["build", src, "--target", "x86_64-unknown-linux-gnu", "-O1", "-o", out_name]);
+        assert!(b.status.success(), "build {}: {}", src, stderr_of(&b));
+        let n = run_native(&root().join(out_name));
+        assert_eq!(n.status.code(), Some(0), "native {} stderr={}", src, stderr_of(&n));
+        assert_eq!(stdout_of(&n), stdout_of(&vm), "{} 原生输出应与 VM 完全一致", src);
+    }
+}
+
+#[test]
 fn x86_64_native_panic_goes_to_stderr_with_exit_101() {
     ensure_build();
     let b = run_li(&["build", "tests/e2e/panic_exit.li", "--target", "x86_64-unknown-linux-gnu", "-o", "build/rt_x86_panic"]);

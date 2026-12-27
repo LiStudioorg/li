@@ -453,9 +453,9 @@ pub const CAPS_X86_64_LINUX: BackendCaps = BackendCaps {
     word_bits: 64,
     runs_on_host: true,
     validator: "宿主机直接执行 + tools/elf_inspect.py",
-    ops: &[CAP_INT_BOOL_STR, CAP_F64, CAP_BUILTINS],
+    ops: &[CAP_INT_BOOL_STR, CAP_F64, CAP_ARRAYS, CAP_STRUCTS, CAP_STR_METHODS, CAP_BUILTINS],
     max_args: 6,
-    notes: "已支持 f64 标量；暂不支持数组/结构体/字符串方法与 __env（能力表如实声明，编译期由 unsupported_for 统一拒绝）",
+    notes: "已支持 f64、字符串方法、数组与结构体；暂不支持 __env 与部分内建原语（能力表如实声明，编译期由 unsupported_for 统一拒绝）",
 };
 
 pub const CAPS_AARCH64_DARWIN: BackendCaps = BackendCaps {
@@ -666,14 +666,18 @@ mod tests {
         assert!(ux.is_empty(), "{:?}", ux);
         assert!(ua.len() == 1 && ua[0].starts_with(CAP_F64), "{:?}", ua);
         assert!(unsupported_for(&p_f64, "bytecode").is_empty(), "字节码后端应支持 f64");
-        // 数组指令 → 数组能力
+        // 数组指令 → x86-64 已支持，AArch64 仍不支持
         let p_arr = demo_prog(vec![LInst::ArrLen { dst: 0, arr: 1 }], vec![]);
         let ux2 = unsupported_for(&p_arr, "x86_64-unknown-linux-gnu");
-        assert!(ux2[0].starts_with(CAP_ARRAYS), "{:?}", ux2);
-        // 结构体参数 → 结构体能力
+        assert!(ux2.is_empty(), "{:?}", ux2);
+        let ua2 = unsupported_for(&p_arr, "aarch64-apple-darwin");
+        assert!(ua2[0].starts_with(CAP_ARRAYS), "{:?}", ua2);
+        // 结构体参数 → x86-64 已支持，AArch64 仍不支持
         let p_st = demo_prog(vec![], vec![Ty::Struct("m::P".into())]);
         let ux3 = unsupported_for(&p_st, "x86_64-unknown-linux-gnu");
-        assert!(ux3[0].starts_with(CAP_STRUCTS), "{:?}", ux3);
+        assert!(ux3.is_empty(), "{:?}", ux3);
+        let ua3 = unsupported_for(&p_st, "aarch64-apple-darwin");
+        assert!(ua3[0].starts_with(CAP_STRUCTS), "{:?}", ua3);
         // 枚举参数（tag 化 i64）不触发结构体能力要求
         let p_en = demo_prog(vec![LInst::Bin { op: crate::lir::LBinOp::EqI, dst: 0, a: 1, b: 2 }], vec![Ty::Enum("m::E".into())]);
         assert!(unsupported_for(&p_en, "x86_64-unknown-linux-gnu").is_empty());

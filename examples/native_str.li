@@ -1,0 +1,28 @@
+fn main() {
+    let s: str = "hello";
+    __println_i64(s.len());
+    __println(s.slice(1, 4));
+    let zh: str = "你好li世界";
+    __println_i64(zh.len());
+    __println(zh.slice(0, 2));
+    __println(zh.slice(2, 4));
+    __println(zh.slice(4, 6));
+    __println_i64(zh.byte_at(0));
+    let a: str = "abc";
+    let b: str = a.clone();
+    if b.clone() == "abc" {
+        __println_i64(1);
+    } else {
+        __println_i64(0);
+    }
+    if b != "abd" {
+        __println_i64(1);
+    } else {
+        __println_i64(0);
+    }
+    let mut out: str = "x";
+    out = out + "y";
+    out = out + "z";
+    __println(out);
+    __println(__str_from_i64(-12345));
+}

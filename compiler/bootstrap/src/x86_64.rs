@@ -27,6 +27,7 @@ pub const R_X86_64_32S: u32 = 11;
 // 寄存器编号（x86-64 编码）
 const RAX: u8 = 0;
 const RCX: u8 = 1;
+const RBX: u8 = 3;
 const RDX: u8 = 2;
 const RSP: u8 = 4;
 const RBP: u8 = 5;
@@ -36,6 +37,10 @@ const R8: u8 = 8;
 const R9: u8 = 9;
 const R10: u8 = 10;
 const R11: u8 = 11;
+const R12: u8 = 12;
+const R13: u8 = 13;
+const R14: u8 = 14;
+const R15: u8 = 15;
 
 /// 条件码（jcc/setcc 使用的 4 位编码）
 const CC_E: u8 = 0x4;  // == / ZF=1
@@ -192,16 +197,18 @@ impl Assembler {
         );
     }
 
-    /// mov dst, [base + disp32]（base 不能为 rsp/r12）
+    /// mov dst, [base + disp32]（支持 rsp/r12：自动补 SIB）
     fn mov_load(&mut self, dst: u8, base: u8, disp: i32) {
         let mut b = vec![rex(true, dst, 0, base), 0x8B, 0x80 | ((dst & 7) << 3) | (base & 7)];
+        if (base & 7) == 4 { b.push(0x24); }
         put_i32(&mut b, disp);
         self.emit(&b, &format!("mov {}, [{} {} {}]", reg_name(dst), reg_name(base), if disp < 0 { "-" } else { "+" }, disp.abs()));
     }
 
-    /// mov [base + disp32], src（base 不能为 rsp/r12）
+    /// mov [base + disp32], src（支持 rsp/r12：自动补 SIB）
     fn mov_store(&mut self, base: u8, disp: i32, src: u8) {
         let mut b = vec![rex(true, src, 0, base), 0x89, 0x80 | ((src & 7) << 3) | (base & 7)];
+        if (base & 7) == 4 { b.push(0x24); }
         put_i32(&mut b, disp);
         self.emit(&b, &format!("mov [{} {} {}], {}", reg_name(base), if disp < 0 { "-" } else { "+" }, disp.abs(), reg_name(src)));
     }
@@ -389,6 +396,65 @@ impl Assembler {
         );
     }
 
+    // ---------- 运行时用到的通用指令 ----------
+
+    fn push_r(&mut self, r: u8) {
+        if r >= 8 {
+            self.emit(&[0x41, 0x50 + (r & 7)], &format!("push {}", reg_name(r)));
+        } else {
+            self.emit(&[0x50 + (r & 7)], &format!("push {}", reg_name(r)));
+        }
+    }
+
+    fn pop_r(&mut self, r: u8) {
+        if r >= 8 {
+            self.emit(&[0x41, 0x58 + (r & 7)], &format!("pop {}", reg_name(r)));
+        } else {
+            self.emit(&[0x58 + (r & 7)], &format!("pop {}", reg_name(r)));
+        }
+    }
+
+    /// lea dst, [base + disp32]（支持 rsp/r12：自动补 SIB）
+    fn lea_disp(&mut self, dst: u8, base: u8, disp: i32) {
+        let mut b = vec![rex(true, dst, 0, base), 0x8D, 0x80 | ((dst & 7) << 3) | (base & 7)];
+        if (base & 7) == 4 { b.push(0x24); }
+        b.extend_from_slice(&disp.to_le_bytes());
+        self.emit(&b, &format!("lea {}, [{} {} {}]", reg_name(dst), reg_name(base), if disp < 0 { "-" } else { "+" }, disp.abs()));
+    }
+
+    fn and_imm8(&mut self, r: u8, imm: i8) {
+        self.emit(&[rex(true, 0, 0, r), 0x83, 0xE0 | (r & 7), imm as u8], &format!("and {}, {}", reg_name(r), imm));
+    }
+
+    fn cmp_imm32(&mut self, r: u8, imm: i32) {
+        let mut b = vec![rex(true, 0, 0, r), 0x81, 0xF8 | (r & 7)];
+        put_i32(&mut b, imm);
+        self.emit(&b, &format!("cmp {}, {}", reg_name(r), imm));
+    }
+
+    fn shl_imm8(&mut self, r: u8, imm: i8) {
+        self.emit(&[rex(true, 0, 0, r), 0xC1, 0xE0 | (r & 7), imm as u8], &format!("shl {}, {}", reg_name(r), imm));
+    }
+
+    /// movzx r32, byte [base + disp32]（支持 rsp/r12：自动补 SIB）
+    fn movzx_load8_disp(&mut self, dst: u8, base: u8, disp: i32) {
+        let mut b = vec![rex(false, dst, 0, base), 0x0F, 0xB6, 0x80 | ((dst & 7) << 3) | (base & 7)];
+        if (base & 7) == 4 { b.push(0x24); }
+        put_i32(&mut b, disp);
+        self.emit(&b, &format!("movzx {}, byte [{} {} {}]", reg_name(dst), reg_name(base), if disp < 0 { "-" } else { "+" }, disp.abs()));
+    }
+
+    /// movzx r32, byte [base]（base 不能为 rbp/r13）
+    fn movzx_load8_0(&mut self, dst: u8, base: u8) {
+        self.emit(
+            &[rex(false, dst, 0, base), 0x0F, 0xB6, ((dst & 7) << 3) | (base & 7)],
+            &format!("movzx {}, byte [{}]", reg_name(dst), reg_name(base)),
+        );
+    }
+
+    fn cmp_al_imm(&mut self, imm: u8) { self.emit(&[0x3C, imm], &format!("cmp al, 0x{:02X}", imm)); }
+    fn rep_movsb(&mut self) { self.emit(&[0xF3, 0xA4], "rep movsb"); }
+
     // ---------- 字符串池（.rodata） ----------
 
     /// 把字符串放入 .rodata：返回 16 字节描述符 `{ u64 长度, u64 数据指针 }` 的符号名
@@ -412,7 +478,9 @@ impl Assembler {
         let ptr_off = self.rodata.len();
         self.rodata.extend_from_slice(&0u64.to_le_bytes());
         self.rel_ro.push(TextReloc { offset: ptr_off, sym: bname, rtype: R_X86_64_64, addend: 0 });
-        self.locals.push(LocalSym { name: dname.clone(), section: 2, value: doff as u64, size: 16 });
+        let char_len = s.chars().count() as u64;
+        self.rodata.extend_from_slice(&char_len.to_le_bytes());
+        self.locals.push(LocalSym { name: dname.clone(), section: 2, value: doff as u64, size: 24 });
         self.str_map.insert(s.to_string(), (format!("Lsb_{}", idx), dname.clone()));
         dname
     }
@@ -634,14 +702,26 @@ pub fn compile_program(prog: &CheckedProgram) -> Result<(String, Vec<u8>), Strin
     let entry = prog.entry.clone().ok_or_else(|| "x86-64 后端需要入口函数 main".to_string())?;
     let mut a = Assembler::new();
 
-    // 入口桩：调用 main，把返回值作为退出码执行 exit 系统调用（rax=60, rdi=code）
+    // 入口桩：初始化原生堆（mmap 512MB，R15 作为 bump 分配指针），调用 main，把返回值作为退出码。
     a.define_func("__li_entry")?;
+    a.mov_imm32(RDI, 0);
+    a.mov_imm64(RSI, 512 * 1024 * 1024);
+    a.mov_imm32(RDX, 3);            // PROT_READ | PROT_WRITE
+    a.mov_imm64(R10, 0x22);         // MAP_PRIVATE | MAP_ANONYMOUS
+    a.mov_imm64(R8, -1i64);
+    a.mov_imm32(R9, 0);
+    a.mov_imm32(RAX, 9);            // sys_mmap
+    a.syscall();
+    a.mov_rr(15, RAX);              // R15 = 堆基址/当前 bump 指针（callee-saved，后续 runtime 不覆盖）
     a.call_sym(&entry);
     a.mov_rr(RDI, RAX);
     a.mov_imm32(RAX, 60);
     a.syscall();
 
-    // 运行时辅助：有符号 i64 十进制打印
+    // 运行时辅助：分配、字符串、数组、打印
+    emit_alloc_helper(&mut a)?;
+    emit_string_runtime_helpers(&mut a)?;
+    emit_array_runtime_helpers(&mut a)?;
     emit_print_i64_helper(&mut a)?;
 
     for f in &prog.funcs {
@@ -670,6 +750,368 @@ fn log_text(a: &Assembler, entry: &str) -> String {
 /// 运行时辅助 `__li_rt_print_i64`：输入 rdi = 有符号 64 位整数；
 /// 在栈上 32 字节缓冲区从尾部向前填十进制数位（无符号除法 div），最后 write(1, buf, len)。
 /// 使用寄存器：rax/rcx/rdx/rsi/rdi/r8/r9/r10/r11（均为调用者保存寄存器）。
+/// 原生 bump 分配器：rdi=字节数 → rax=对齐后的堆地址；R15 为全局堆指针（callee-saved）。
+fn emit_alloc_helper(a: &mut Assembler) -> Result<(), String> {
+    a.define_func("__li_alloc")?;
+    a.add_imm8(RDI, 15);
+    a.and_imm8(RDI, -16);
+    a.mov_rr(RAX, R15);
+    a.add_rr(R15, RDI);
+    a.ret();
+    Ok(())
+}
+
+/// 字符串/数组/结构体运行时：统一 24 字节描述符：
+/// str = { byte_len: u64, data_ptr: u64, char_len: u64 }（字面量与堆串一致）。
+fn emit_string_runtime_helpers(a: &mut Assembler) -> Result<(), String> {
+    // memcpy(rdi=dst, rsi=src, rdx=len)
+    a.define_func("__li_rt_memcpy")?;
+    a.mov_rr(RCX, RDX);
+    a.rep_movsb();
+    a.ret();
+
+    // byte_off(rdi=str, rsi=char_idx) -> rax=字节偏移（按 UTF-8 跳过续字节）
+    a.define_func("__li_rt_byte_off")?;
+    a.push_r(RBX); a.push_r(R12); a.push_r(R13); a.push_r(R14);
+    a.mov_rr(RBX, RDI);
+    a.mov_load(R12, RBX, 8);            // data
+    a.mov_rr(R13, RSI);                 // idx
+    a.mov_load(R14, RBX, 0);            // byte_len
+    a.xor_rr(RAX, RAX);                 // pos
+    a.xor_rr(RCX, RCX);                 // count
+    let l_loop = a.new_label();
+    let l_inner = a.new_label();
+    let l_done = a.new_label();
+    a.bind_label(l_loop);
+    a.cmp_rr(RCX, R13);
+    a.jcc_label(CC_GE, l_done);
+    a.cmp_rr(RAX, R14);
+    a.jcc_label(CC_GE, l_done);
+    a.add_imm8(RAX, 1);
+    a.add_imm8(RCX, 1);
+    a.bind_label(l_inner);
+    a.cmp_rr(RAX, R14);
+    a.jcc_label(CC_GE, l_loop);
+    a.mov_rr(R10, R12);
+    a.add_rr(R10, RAX);
+    a.movzx_load8_0(R8, R10);
+    a.mov_imm32(R9, 0xC0);
+    a.and_rr(R8, R9);
+    a.mov_imm32(R9, 0x80);
+    a.cmp_rr(R8, R9);
+    a.jcc_label(CC_NE, l_loop);
+    a.add_imm8(RAX, 1);
+    a.jmp_label(l_inner);
+    a.bind_label(l_done);
+    a.pop_r(R14); a.pop_r(R13); a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // str_eq(rdi=a, rsi=b) -> rax=0/1
+    a.define_func("__li_rt_str_eq")?;
+    a.push_r(RBX); a.push_r(R12);
+    a.mov_rr(RBX, RDI);
+    a.mov_rr(R12, RSI);
+    a.mov_load(RDX, RBX, 0);
+    a.mov_load(R10, R12, 0);
+    a.cmp_rr(RDX, R10);
+    let l_ne = a.new_label();
+    let l_eq = a.new_label();
+    let l_end = a.new_label();
+    let l_cmp = a.new_label();
+    a.jcc_label(CC_NE, l_ne);
+    a.mov_load(RDI, RBX, 8);
+    a.mov_load(RSI, R12, 8);
+    a.mov_rr(RCX, RDX);
+    a.test_rr(RCX, RCX);
+    a.jcc_label(CC_E, l_eq);
+    a.bind_label(l_cmp);
+    a.movzx_load8_0(RAX, RDI);
+    a.movzx_load8_0(R8, RSI);
+    a.cmp_rr(RAX, R8);
+    a.jcc_label(CC_NE, l_ne);
+    a.add_imm8(RDI, 1);
+    a.add_imm8(RSI, 1);
+    a.sub_imm8(RCX, 1);
+    a.jcc_label(CC_NE, l_cmp);
+    a.bind_label(l_eq);
+    a.mov_imm32(RAX, 1);
+    a.jmp_label(l_end);
+    a.bind_label(l_ne);
+    a.mov_imm32(RAX, 0);
+    a.bind_label(l_end);
+    a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // str_concat(rdi=a, rsi=b) -> rax=new_desc
+    a.define_func("__li_rt_str_concat")?;
+    a.push_r(RBX); a.push_r(R12); a.push_r(R13); a.push_r(R14);
+    a.mov_rr(RBX, RDI);
+    a.mov_rr(R12, RSI);
+    a.mov_load(R13, RBX, 0);
+    a.mov_load(R10, R12, 0);
+    a.add_rr(R13, R10);                 // total bytes
+    a.mov_rr(RDI, R13);
+    a.add_imm32(RDI, 24);
+    a.call_sym("__li_alloc");
+    a.mov_rr(R14, RAX);                 // desc
+    a.mov_store(R14, 0, R13);
+    a.lea_disp(R10, R14, 24);
+    a.mov_store(R14, 8, R10);
+    a.mov_load(R10, RBX, 16);
+    a.mov_load(R11, R12, 16);
+    a.add_rr(R10, R11);
+    a.mov_store(R14, 16, R10);
+    a.lea_disp(RDI, R14, 24);
+    a.mov_load(RSI, RBX, 8);
+    a.mov_load(RDX, RBX, 0);
+    a.call_sym("__li_rt_memcpy");
+    a.lea_disp(RDI, R14, 24);
+    a.mov_load(R10, RBX, 0);
+    a.add_rr(RDI, R10);
+    a.mov_load(RSI, R12, 8);
+    a.mov_load(RDX, R12, 0);
+    a.call_sym("__li_rt_memcpy");
+    a.mov_rr(RAX, R14);
+    a.pop_r(R14); a.pop_r(R13); a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // str_slice(rdi=s, rsi=start_char, rdx=end_char) -> rax=new_desc
+    a.define_func("__li_rt_str_slice")?;
+    a.push_r(RBX); a.push_r(R12); a.push_r(R13); a.push_r(R14);
+    a.mov_rr(RBX, RDI);
+    a.mov_rr(R12, RSI);                 // start
+    a.mov_rr(R13, RDX);                 // end
+    a.mov_rr(RDI, RBX);
+    a.mov_rr(RSI, R12);
+    a.call_sym("__li_rt_byte_off");
+    a.mov_rr(R14, RAX);                 // bs
+    a.mov_rr(R10, R13);
+    a.sub_rr(R10, R12);                 // char_len
+    a.push_r(R10);
+    a.mov_rr(RDI, RBX);
+    a.mov_rr(RSI, R13);
+    a.call_sym("__li_rt_byte_off");
+    a.mov_rr(R12, RAX);                 // be
+    a.pop_r(R13);                       // char_len
+    a.sub_rr(R12, R14);                 // byte_len
+    a.mov_rr(RDI, R12);
+    a.add_imm32(RDI, 24);
+    a.call_sym("__li_alloc");
+    a.push_r(RAX);
+    a.mov_rr(R10, RAX);
+    a.mov_store(R10, 0, R12);
+    a.lea_disp(R11, R10, 24);
+    a.mov_store(R10, 8, R11);
+    a.mov_store(R10, 16, R13);
+    a.mov_rr(RDI, R11);
+    a.mov_load(RSI, RBX, 8);
+    a.add_rr(RSI, R14);
+    a.mov_rr(RDX, R12);
+    a.call_sym("__li_rt_memcpy");
+    a.pop_r(RAX);
+    a.pop_r(R14); a.pop_r(R13); a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // str_ord(rdi=s, rsi=char_idx) -> rax=codepoint（UTF-8 解码）
+    a.define_func("__li_rt_str_ord")?;
+    a.push_r(RBX); a.push_r(R12); a.push_r(R13); a.push_r(R14);
+    a.mov_rr(RBX, RDI);
+    a.mov_rr(R12, RSI);
+    a.call_sym("__li_rt_byte_off");
+    a.mov_load(R10, RBX, 8);
+    a.add_rr(R10, RAX);
+    a.movzx_load8_disp(RAX, R10, 0);
+    let l_ord_done = a.new_label();
+    let l_two = a.new_label();
+    let l_three = a.new_label();
+    let l_four = a.new_label();
+    let l_cont = a.new_label();
+    let l_cont_loop = a.new_label();
+    a.bind_label(l_cont_loop);
+    a.cmp_al_imm(0x80);
+    a.jcc_label(CC_L, l_ord_done);
+    a.mov_rr(R8, RAX);                  // val = b0
+    a.mov_rr(R9, RAX);
+    a.and_imm8(R9, 0xE0u8 as i8);
+    a.cmp_imm32(R9, 0xC0);
+    a.jcc_label(CC_E, l_two);
+    a.mov_rr(R9, RAX);
+    a.and_imm8(R9, 0xF0u8 as i8);
+    a.cmp_imm32(R9, 0xE0);
+    a.jcc_label(CC_E, l_three);
+    a.mov_rr(R9, RAX);
+    a.and_imm8(R9, 0xF8u8 as i8);
+    a.cmp_imm32(R9, 0xF0);
+    a.jcc_label(CC_E, l_four);
+    a.jmp_label(l_ord_done);
+    a.bind_label(l_two);
+    a.and_imm8(R8, 0x1F);
+    a.mov_imm32(R13, 1);
+    a.jmp_label(l_cont);
+    a.bind_label(l_three);
+    a.and_imm8(R8, 0x0F);
+    a.mov_imm32(R13, 2);
+    a.jmp_label(l_cont);
+    a.bind_label(l_four);
+    a.and_imm8(R8, 0x07);
+    a.mov_imm32(R13, 3);
+    a.bind_label(l_cont);
+    a.add_imm8(R10, 1);
+    a.movzx_load8_0(R11, R10);
+    a.mov_rr(R9, R11);
+    a.and_imm8(R9, 0x3F);
+    a.shl_imm8(R8, 6);
+    a.or_rr(R8, R9);
+    a.sub_imm8(R13, 1);
+    a.jcc_label(CC_NE, l_cont);
+    a.mov_rr(RAX, R8);
+    a.bind_label(l_ord_done);
+    a.pop_r(R14); a.pop_r(R13); a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // str_from_i64(rdi=i64) -> rax=new_desc（ASCII 十进制）
+    a.define_func("__li_rt_str_from_i64")?;
+    a.push_r(RBX); a.push_r(R12); a.push_r(R13); a.push_r(R14);
+    a.mov_rr(RBX, RDI);
+    a.mov_imm32(R12, 0);
+    a.test_rr(RBX, RBX);
+    let l_nonneg = a.new_label();
+    a.jcc_label(CC_GE, l_nonneg);
+    a.mov_imm32(R12, 1);
+    a.neg_r(RBX);
+    a.bind_label(l_nonneg);
+    a.mov_imm32(RDI, 128);
+    a.call_sym("__li_alloc");
+    a.mov_rr(R13, RAX);                 // desc
+    a.mov_rr(R14, RAX);
+    a.add_imm32(R14, 120);              // digits end
+    a.mov_rr(R10, R14);                 // write ptr
+    a.mov_rr(RAX, RBX);
+    a.mov_imm32(R11, 10);
+    let l_dig = a.new_label();
+    a.bind_label(l_dig);
+    a.xor_rr(RDX, RDX);
+    a.div_r(R11);
+    a.add_imm8(RDX, 48);
+    a.sub_imm8(R10, 1);
+    a.mov_byte_store0(R10, RDX);
+    a.test_rr(RAX, RAX);
+    a.jcc_label(CC_NE, l_dig);
+    let l_nosign = a.new_label();
+    a.test_rr(R12, R12);
+    a.jcc_label(CC_E, l_nosign);
+    a.sub_imm8(R10, 1);
+    a.mov_imm32(R11, 45);
+    a.mov_byte_store0(R10, R11);
+    a.bind_label(l_nosign);
+    a.mov_rr(RCX, R14);
+    a.sub_rr(RCX, R10);                 // len
+    a.mov_store(R13, 0, RCX);
+    a.mov_store(R13, 8, R10);
+    a.mov_store(R13, 16, RCX);
+    a.mov_rr(RAX, R13);
+    a.pop_r(R14); a.pop_r(R13); a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+    Ok(())
+}
+
+/// 数组运行时：24 字节描述符 `{ len: u64, data_ptr: u64, cap: u64 }`，
+/// 元素按 8 字节值（i64/bool/f64 位模式/str 或 struct 指针）存放。
+fn emit_array_runtime_helpers(a: &mut Assembler) -> Result<(), String> {
+    // arr_new(rdi=len) -> rax=desc（bump 分配的内存由匿名 mmap 保证初始为 0）
+    a.define_func("__li_rt_arr_new")?;
+    a.push_r(RBX); a.push_r(R12);
+    a.mov_rr(RBX, RDI);
+    a.mov_rr(RDI, RBX);
+    a.shl_imm8(RDI, 3);
+    a.add_imm32(RDI, 24);
+    a.call_sym("__li_alloc");
+    a.mov_rr(R12, RAX);
+    a.mov_store(R12, 0, RBX);      // len
+    a.lea_disp(R10, R12, 24);
+    a.mov_store(R12, 8, R10);      // data_ptr
+    a.mov_store(R12, 16, RBX);     // cap = len
+    a.mov_rr(RAX, R12);
+    a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // arr_push(rdi=desc, rsi=val) -> rax=desc
+    a.define_func("__li_rt_arr_push")?;
+    a.push_r(RBX); a.push_r(R12); a.push_r(R13); a.push_r(R14);
+    a.mov_rr(RBX, RDI);
+    a.mov_rr(R12, RSI);
+    a.mov_load(R13, RBX, 0);       // len
+    a.mov_load(R14, RBX, 16);      // cap
+    a.cmp_rr(R13, R14);
+    let l_store = a.new_label();
+    let l_double = a.new_label();
+    let l_grow_done = a.new_label();
+    a.jcc_label(CC_L, l_store);
+    // 扩容：cap == 0 ? 4 : cap * 2
+    a.test_rr(R14, R14);
+    a.jcc_label(CC_NE, l_double);
+    a.mov_imm32(R14, 4);
+    a.jmp_label(l_grow_done);
+    a.bind_label(l_double);
+    a.shl_imm8(R14, 1);
+    a.bind_label(l_grow_done);
+    // 分配新的数据区（newcap * 8 字节）
+    a.mov_rr(RDI, R14);
+    a.shl_imm8(RDI, 3);
+    a.call_sym("__li_alloc");
+    a.mov_rr(R10, RAX);            // newdata
+    a.push_r(R10);
+    a.mov_rr(RDI, R10);
+    a.mov_load(RSI, RBX, 8);
+    a.mov_rr(RDX, R13);
+    a.shl_imm8(RDX, 3);
+    a.call_sym("__li_rt_memcpy");
+    a.pop_r(R10);                  // newdata
+    a.mov_store(RBX, 8, R10);
+    a.mov_store(RBX, 16, R14);
+    // 追加新元素
+    a.bind_label(l_store);
+    a.mov_load(R10, RBX, 8);
+    a.mov_rr(RAX, R13);
+    a.shl_imm8(RAX, 3);
+    a.add_rr(R10, RAX);
+    a.mov_store(R10, 0, R12);
+    a.add_imm8(R13, 1);
+    a.mov_store(RBX, 0, R13);
+    a.mov_rr(RAX, RBX);
+    a.pop_r(R14); a.pop_r(R13); a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+
+    // arr_pop(rdi=desc) -> rax=val
+    a.define_func("__li_rt_arr_pop")?;
+    a.mov_load(R10, RDI, 0);
+    a.sub_imm8(R10, 1);
+    a.mov_store(RDI, 0, R10);
+    a.mov_load(R11, RDI, 8);
+    a.mov_rr(RAX, R10);
+    a.shl_imm8(RAX, 3);
+    a.add_rr(R11, RAX);
+    a.mov_load(RAX, R11, 0);
+    a.ret();
+
+    // arr_clone(rdi=src_desc) -> rax=new_desc
+    a.define_func("__li_rt_arr_clone")?;
+    a.push_r(RBX); a.push_r(R12);
+    a.mov_rr(RBX, RDI);
+    a.mov_load(RDI, RBX, 0);
+    a.call_sym("__li_rt_arr_new");
+    a.mov_rr(R12, RAX);
+    a.mov_load(RDI, R12, 8);
+    a.mov_load(RSI, RBX, 8);
+    a.mov_load(RDX, RBX, 0);
+    a.shl_imm8(RDX, 3);
+    a.call_sym("__li_rt_memcpy");
+    a.mov_rr(RAX, R12);
+    a.pop_r(R12); a.pop_r(RBX);
+    a.ret();
+    Ok(())
+}
+
 fn emit_print_i64_helper(a: &mut Assembler) -> Result<(), String> {
     a.define_func("__li_rt_print_i64")?;
     a.push_rbp();
@@ -829,6 +1271,20 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                     LBinOp::GeI => { a.cmp_rr(RAX, RCX); a.setcc_al(CC_GE); a.movzx_rax_al(); }
                     LBinOp::AndBool => a.and_rr(RAX, RCX),
                     LBinOp::OrBool => a.or_rr(RAX, RCX),
+                    LBinOp::AddStr => {
+                        a.mov_rr(RDI, RAX);
+                        a.mov_rr(RSI, RCX);
+                        a.call_sym("__li_rt_str_concat");
+                    }
+                    LBinOp::EqStr | LBinOp::NeStr => {
+                        a.mov_rr(RDI, RAX);
+                        a.mov_rr(RSI, RCX);
+                        a.call_sym("__li_rt_str_eq");
+                        if matches!(op, LBinOp::NeStr) {
+                            a.mov_imm32(RCX, 1);
+                            a.xor_rr(RAX, RCX);
+                        }
+                    }
                     LBinOp::AddF | LBinOp::SubF | LBinOp::MulF | LBinOp::DivF => {
                         a.movq_xmm_r64(0, RAX);
                         a.movq_xmm_r64(1, RCX);
@@ -863,7 +1319,6 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                         }
                         a.movzx_rax_al();
                     }
-                    other => return Err(fail(&format!("二元运算 {:?}", other))),
                 }
                 a.mov_store(RBP, d, RAX);
             }
@@ -963,8 +1418,136 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                             a.mov_store(RBP, slot_off(*d), RAX);
                         }
                     }
+                    "__str_byte" => {
+                        if args.len() != 2 { return Err(fail("内建原语参数个数")); }
+                        a.mov_load(R10, RBP, slot_off(args[0]));
+                        a.mov_load(R10, R10, 8);
+                        a.mov_load(RAX, RBP, slot_off(args[1]));
+                        a.add_rr(R10, RAX);
+                        a.movzx_load8_0(RAX, R10);
+                        if let Some(d) = dst { a.mov_store(RBP, slot_off(*d), RAX); }
+                    }
+                    "__str_slice" => {
+                        if args.len() != 3 { return Err(fail("内建原语参数个数")); }
+                        a.mov_load(RDI, RBP, slot_off(args[0]));
+                        a.mov_load(RSI, RBP, slot_off(args[1]));
+                        a.mov_load(RDX, RBP, slot_off(args[2]));
+                        a.call_sym("__li_rt_str_slice");
+                        if let Some(d) = dst { a.mov_store(RBP, slot_off(*d), RAX); }
+                    }
+                    "__str_ord" => {
+                        if args.len() != 2 { return Err(fail("内建原语参数个数")); }
+                        a.mov_load(RDI, RBP, slot_off(args[0]));
+                        a.mov_load(RSI, RBP, slot_off(args[1]));
+                        a.call_sym("__li_rt_str_ord");
+                        if let Some(d) = dst { a.mov_store(RBP, slot_off(*d), RAX); }
+                    }
+                    "__str_from_i64" => {
+                        if args.len() != 1 { return Err(fail("内建原语参数个数")); }
+                        a.mov_load(RDI, RBP, slot_off(args[0]));
+                        a.call_sym("__li_rt_str_from_i64");
+                        if let Some(d) = dst { a.mov_store(RBP, slot_off(*d), RAX); }
+                    }
                     other => return Err(fail(&format!("内建原语 `{}`", other))),
                 }
+            }
+            LInst::ArrNew { dst, len } => {
+                a.mov_load(RDI, RBP, slot_off(*len));
+                a.call_sym("__li_rt_arr_new");
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::ArrLit { dst, items } => {
+                a.mov_imm32(RDI, items.len() as u32);
+                a.call_sym("__li_rt_arr_new");
+                a.mov_rr(R10, RAX);            // desc
+                a.mov_load(R11, R10, 8);       // data_ptr
+                for (i, iv) in items.iter().enumerate() {
+                    a.mov_load(RAX, RBP, slot_off(*iv));
+                    a.mov_store(R11, (i as i32) * 8, RAX);
+                }
+                a.mov_store(RBP, slot_off(*dst), R10);
+            }
+            LInst::ArrGet { dst, arr, idx } => {
+                a.mov_load(R10, RBP, slot_off(*arr));
+                a.mov_load(R10, R10, 8);       // data_ptr
+                a.mov_load(RAX, RBP, slot_off(*idx));
+                a.shl_imm8(RAX, 3);
+                a.add_rr(R10, RAX);
+                a.mov_load(RAX, R10, 0);
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::ArrSet { arr, idx, val } => {
+                a.mov_load(R10, RBP, slot_off(*arr));
+                a.mov_load(R10, R10, 8);
+                a.mov_load(R11, RBP, slot_off(*idx));
+                a.shl_imm8(R11, 3);
+                a.add_rr(R10, R11);
+                a.mov_load(RAX, RBP, slot_off(*val));
+                a.mov_store(R10, 0, RAX);
+            }
+            LInst::ArrLen { dst, arr } => {
+                a.mov_load(R10, RBP, slot_off(*arr));
+                a.mov_load(RAX, R10, 0);
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::ArrPush { arr, val } => {
+                a.mov_load(RDI, RBP, slot_off(*arr));
+                a.mov_load(RSI, RBP, slot_off(*val));
+                a.call_sym("__li_rt_arr_push");
+            }
+            LInst::ArrPop { dst, arr } => {
+                a.mov_load(RDI, RBP, slot_off(*arr));
+                a.call_sym("__li_rt_arr_pop");
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::ArrClone { dst, arr } => {
+                a.mov_load(RDI, RBP, slot_off(*arr));
+                a.call_sym("__li_rt_arr_clone");
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::StructNew { dst, fields, .. } => {
+                a.mov_imm32(RDI, (fields.len() as u32) * 8);
+                a.call_sym("__li_alloc");
+                a.mov_rr(R10, RAX);
+                for (i, fv) in fields.iter().enumerate() {
+                    a.mov_load(RAX, RBP, slot_off(*fv));
+                    a.mov_store(R10, (i as i32) * 8, RAX);
+                }
+                a.mov_store(RBP, slot_off(*dst), R10);
+            }
+            LInst::FieldGet { dst, st, idx, .. } => {
+                a.mov_load(R10, RBP, slot_off(*st));
+                a.mov_load(RAX, R10, (*idx as i32) * 8);
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::FieldSet { st, idx, val, .. } => {
+                a.mov_load(R10, RBP, slot_off(*st));
+                a.mov_load(RAX, RBP, slot_off(*val));
+                a.mov_store(R10, (*idx as i32) * 8, RAX);
+            }
+            LInst::StrClone { dst, s: src } => {
+                a.mov_load(RAX, RBP, slot_off(*src));
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::StrLen { dst, s: src } => {
+                a.mov_load(RAX, RBP, slot_off(*src));
+                a.mov_load(RAX, RAX, 16);
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::StrByte { dst, s: src, idx } => {
+                a.mov_load(R10, RBP, slot_off(*src));
+                a.mov_load(R10, R10, 8);
+                a.mov_load(RAX, RBP, slot_off(*idx));
+                a.add_rr(R10, RAX);
+                a.movzx_load8_0(RAX, R10);
+                a.mov_store(RBP, slot_off(*dst), RAX);
+            }
+            LInst::StrSlice { dst, s: src, start, end } => {
+                a.mov_load(RDI, RBP, slot_off(*src));
+                a.mov_load(RSI, RBP, slot_off(*start));
+                a.mov_load(RDX, RBP, slot_off(*end));
+                a.call_sym("__li_rt_str_slice");
+                a.mov_store(RBP, slot_off(*dst), RAX);
             }
             LInst::Label(id) => {
                 let l = get_label(a, &mut labels, *id);
@@ -999,27 +1582,6 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                 a.ret();
             }
             LInst::Nop => a.nop(),
-            other => {
-                let what = match other {
-                    LInst::ArrNew { .. } => "数组构造",
-                    LInst::ArrLit { .. } => "数组字面量",
-                    LInst::ArrGet { .. } => "数组下标读取",
-                    LInst::ArrSet { .. } => "数组下标写入",
-                    LInst::ArrLen { .. } => "数组长度",
-                    LInst::ArrPush { .. } => "数组 push",
-                    LInst::ArrPop { .. } => "数组 pop",
-                    LInst::ArrClone { .. } => "数组克隆",
-                    LInst::StrClone { .. } => "字符串克隆",
-                    LInst::StrLen { .. } => "字符串长度",
-                    LInst::StrByte { .. } => "字符串字节访问",
-                    LInst::StrSlice { .. } => "字符串切片",
-                    LInst::StructNew { .. } => "结构体构造",
-                    LInst::FieldGet { .. } => "结构体字段读取",
-                    LInst::FieldSet { .. } => "结构体字段写入",
-                    _ => "该指令",
-                };
-                return Err(fail(what));
-            }
         }
     }
     Ok(())

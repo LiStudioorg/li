@@ -14,10 +14,14 @@
 - [x] README 双语言：默认英文 `README.md`，可与 `README.zh.md` 顶部互相切换
 - [x] 清理未提交的 VM 微优化，停止继续修 VM
 - [x] 修复 Backup (Fire Package) 工作流失败：`bootstrap_chain.sh` 不再假定归档 `bootstrap/stage1/li-front.stage1.libc` 已入 Git；仅复制存在的 `.lasm`，`.libc` 缺失时现场 `li asm` 生成
-- [ ] x86-64 原生后端补齐 f64（常量/算术/比较/转换）→ 当前切片推进中
-- [ ] x86-64 原生后端补齐字符串方法、数组、结构体、内建原语
+- [x] x86-64 原生后端补齐 f64（常量/算术/比较/转换）
+- [x] x86-64 原生后端补齐字符串方法与运行时（UTF-8 字符长度/切片/码点、拼接、比较、整数转串）
+- [x] x86-64 原生后端补齐数组（new/lit/get/set/len/push/pop/clone、push 自动扩容）
+- [x] x86-64 原生后端补齐结构体（StructNew/FieldGet/FieldSet、嵌套结构体、&self 方法与关联函数）
+- [ ] x86-64 原生后端补齐剩余内建原语（__println_bool/__println_f64、文件/时间/TCP/__env 等）
 - [ ] 原生执行路径接管 `li run` / `li test`，不再依赖 VM 生成结果
 - [ ] 物理删除 `compiler/bootstrap/src/vm.rs`、`pub mod vm`、`li vm` 命令、VM 测试和字节码执行依赖
+- [ ] 原生接管后同步清理 README、README.zh.md、官网与全部双语文档中遗留的 VM/字节码表述，只保留原生工具链说明
 
 ### 阶段 1：原生自举
 - [ ] 原生 stage1 由种子编译器产出 ELF64 可执行文件
