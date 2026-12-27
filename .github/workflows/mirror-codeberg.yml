@@ -51,6 +51,8 @@ jobs:
           }
 
           git remote set-url origin "$CODEBERG_URL"
+          # clone --mirror marks origin as mirror, which forbids explicit refspecs.
+          git config --unset remote.origin.mirror || true
           push_mirror origin
 
           # ── 5. 推送到 Gitea（新增一个 remote） ──
