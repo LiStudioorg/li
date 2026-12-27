@@ -1,4 +1,4 @@
-// 负例：i64 的 match 未提供通配分支，必须报“非穷尽”（M2）
+// 负例：i64 的 match 未提供通配分支，必须报“非穷尽”（M2） | EN: Negative: i64 match without wildcard arm must report non-exhaustive (M2)
 fn main() {
     let x: i64 = 5;
     let y: i64 = match x {

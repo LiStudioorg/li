@@ -1,4 +1,4 @@
-// M2 语言增量测试：分支敏感移动/初始化分析（终结分支不泄漏、各分支独立快照、循环保守并集）
+// M2 语言增量测试：分支敏感移动/初始化分析（终结分支不泄漏、各分支独立快照、循环保守并集） | EN: M2 language increment test: branch-sensitive move/init analysis (terminating arms do not leak, independent snapshots, conservative loop union)
 use core::base;
 
 fn take_len(s: str) -> i64 {
@@ -6,7 +6,7 @@ fn take_len(s: str) -> i64 {
 }
 
 fn pick(flag: bool, a: str, b: str) -> i64 {
-    // 两分支各自消费 a：else 不应受 then 的移动状态影响
+    // 两分支各自消费 a：else 不应受 then 的移动状态影响 | EN: both branches consume a: else should not be affected by then's move state
     let mut n: i64 = 0;
     if flag {
         n = take_len(a);
@@ -18,7 +18,7 @@ fn pick(flag: bool, a: str, b: str) -> i64 {
 }
 
 fn early_return(flag: bool, s: str) -> i64 {
-    // then 分支消费 s 后 return（终止），块外 s 仍可用（终结分支不参与合并）
+    // then 分支消费 s 后 return（终止），块外 s 仍可用（终结分支不参与合并） | EN: then arm consumes s then returns (terminates), s remains usable after block (terminating arm excluded from merge)
     if flag {
         let n: i64 = take_len(s);
         return n + 1;
@@ -29,7 +29,7 @@ fn early_return(flag: bool, s: str) -> i64 {
 fn keep_on_false(flag: bool) -> i64 {
     let s: str = "keep".clone();
     if flag {
-        // then 分支不移动 s
+        // then 分支不移动 s | EN: then arm does not move s
         __assert_hint(true);
     }
     return take_len(s);

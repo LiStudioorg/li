@@ -1,4 +1,4 @@
-// core/mem 单元测试
+// core/mem 单元测试 | EN: core/mem unit tests
 use core::base;
 
 

@@ -1,70 +1,66 @@
-# BOOTSTRAP · 构建与自举恢复手册
+> English | [中文](BOOTSTRAP.zh.md)
 
-本文件说明如何从零构建 li，以及如何用「源码 + stage0 种子 + 火种包」在干净机器上恢复。
+# BOOTSTRAP · Build and Recovery Manual
 
-## 1. 工具链与宿主
+How to build li from scratch and recover on a clean machine from source + stage0 seed + fire package.
 
-- 宿主：Linux x86-64（已实测）；Rust 1.101.0 / Cargo 1.101.0（见 `toolchain.lock`），仅 std，无第三方 Rust 依赖
-- 辅助脚本：Python 3.12（仅标准库）
-- 已实现目标：`bytecode`（VM，一等）、`x86_64-unknown-linux-gnu`（ELF64，静态无 libc）、`aarch64-apple-darwin`（Mach-O，模拟器验证）
+## 1. Toolchain and Host
 
-## 2. 干净机器重建 stage0
+- Host: Linux x86-64 (tested); Rust 1.101.0 / Cargo 1.101.0 (see `toolchain.lock`), std only, no third-party Rust dependencies
+- Helper scripts: Python 3.12 (standard library only)
+- Implemented targets: `x86_64-unknown-linux-gnu` (ELF64, static, no libc) and `aarch64-apple-darwin` (Mach-O, verified by in-house emulator)
+
+## 2. Build Stage0 on a Clean Machine
 
 ```bash
 git clone https://github.com/LiStudioorg/li.git && cd li
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
 LI=compiler/bootstrap/target/release/li
 $LI version
 $LI run examples/hello.li
 ```
 
-Workspace 目标目录由 `.cargo/config.toml` 固定为 `compiler/bootstrap/target`，因此产物路径始终是 `compiler/bootstrap/target/release/li`。
+Workspace target directory is pinned to `compiler/bootstrap/target` by `.cargo/config.toml`, so the binary path is always `compiler/bootstrap/target/release/li`.
 
-## 3. 质量门禁
-
-```bash
-bash scripts/run_all_tests.sh          # 全量门禁（构建/测试/差分/负例）
-$LI test                               # 27 文件 68 测试函数
-python3 scripts/selfhost_check.py      # M3 自举闭环检查（见 §4）
-```
-
-## 4. 自举链 stage0 → stage1 → stage2 → stage3
-
-- **stage0**：Rust 种子编译器 `li`（`compiler/bootstrap`）。
-- **stage1**：用 stage0 构建 li 前端 `compiler/li-front`（种子 `li build`），或由已完成的 li 发射器产出 LASM 后 `li asm`。自举前端支持包模式：
+## 3. Quality Gates
 
 ```bash
-LI_FRONT_PKG=compiler/li-front LI_ROOT=$PWD LI_FRONT_CMD=lasm \
-  $LI run compiler/li-front/src/main.li --policy allow > build/stage1.lasm
-$LI asm build/stage1.lasm -o build/stage1.libc
+bash scripts/run_all_tests.sh          # full gate (build/tests/differential/negative/native)
+$LI test                               # 27 files / 68 test functions (with TCP server port)
+python3 scripts/selfhost_check.py      # native stage1 lexer differential check
 ```
 
-- **stage2**：用 stage1 编译 li 前端源码自身得到 `stage2.lasm` / `stage2.libc`。
-- **stage3**：用 stage2 再编译一次，比较 stage2 与 stage3 的 `.lasm`/`.libc` 哈希一致，并运行差分测试集。
+## 4. Bootstrap Chain
 
-> 当前状态：M3.3d 发射器已支持多模块包模式与前端源码所需语法子集；stage1/stage2/stage3 闭环见 `scripts/selfhost_check.py` 与 `docs/18-M3阶段二验收报告.md`。每次改动前端后必须重跑。
+- **stage0**: Rust seed compiler `li` (`compiler/bootstrap`).
+- **stage1 (native ELF)**: compiled directly by the seed from `compiler/li-front/src/main.li`:
 
-## 5. 火种包（最小离线恢复包）
+```bash
+bash scripts/bootstrap_chain.sh
+# equivalent to:
+$LI build compiler/li-front/src/main.li -O0 --target x86_64-unknown-linux-gnu   -o build/selfhost/stage1_x86_64
+```
 
-火种包结构（`fire-YYYYMMDD/`）：
+- Archived binary: `bootstrap/stage1/li-front.stage1.x86_64` with `SHA256SUMS`.
+- **stage2 / stage3**: pending. `compiler/li-front` currently emits LASM only, not x86-64 ELF, so native stage1 cannot compile itself yet. `scripts/selfhost_check.py` truthfully checks stage1 lexer output against the seed and prints the pending stage2 note.
+
+## 5. Fire Package
 
 ```text
 fire-YYYYMMDD/
-  SRC.tar.gz        # 当前源码快照（不含 target/build 缓存）
-  STAGE0.tar.gz     # stage0 种子源码 + 叶子 crate
-  stage0-bin/       # 可选：多平台 stage0 二进制
-  build.sh          # 一键重建脚本
-  toolchain.lock    # 工具链版本锁
-  TESTS.tar.gz      # 测试与差分语料
-  BOOTSTRAP.md      # 本手册
-  VERSION
-  LICENSE / LICENSE-MIT / LICENSE-APACHE
-  SHA256SUMS        # sha256sum -c SHA256SUMS 校验
-  git.bundle        # 完整仓库单文件（git clone fire.git.bundle）
+  SRC.tar.gz        # current source snapshot (no target/build caches)
+  STAGE0.tar.gz     # stage0 seed source + leaf crates
+  stage0-bin/       # optional multi-platform stage0 binaries
+  bootstrap/stage1/ # native x86-64 stage1 ELF + SHA256SUMS
+  TESTS.tar.gz      # tests and differential corpus
+  BOOTSTRAP.md      # this manual
+  build.sh / toolchain.lock / VERSION / licenses
+  SHA256SUMS        # verify with sha256sum -c SHA256SUMS
+  git.bundle        # full repository (git clone git.bundle)
 ```
 
-## 6. 从火种包恢复（干净机器）
+## 6. Restore from Fire Package (Clean Machine)
 
 ```bash
 tar xzf fire-YYYYMMDD.tar.gz && cd fire-YYYYMMDD
@@ -73,38 +69,29 @@ git clone git.bundle li && cd li
 tar xzf ../SRC.tar.gz
 tar xzf ../TESTS.tar.gz
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
 ./compiler/bootstrap/target/release/li run examples/hello.li
 bash scripts/run_all_tests.sh
 ```
 
-无 Git 时也可直接解压 `SRC.tar.gz` 到空目录，配合 `STAGE0.tar.gz` 与 `build.sh` 重建。
+Without Git, extract `SRC.tar.gz` and `STAGE0.tar.gz` into an empty directory and use `build.sh`.
 
-## 7. 版本兼容矩阵与保留策略
+## 7. Compatibility Matrix and Retention
 
-| 编译器 | 可编译源码 | 备注 |
+| Compiler | Sources | Notes |
 |---|---|---|
-| `0.2.1-M2-seed`（stage0） | M1/M2 + M3 前端子集 | Rust 种子；**永久保留，不删除** |
-| li 自举 stage1/stage2 | `compiler/li-front` 当前版 | 随 M3 完成度更新记录哈希 |
+| `0.2.1-M2-seed` (stage0) | current li subset | Rust seed; **permanently retained** |
+| native stage1 x86-64 | `compiler/li-front` lexer/parser | rebuilt by `scripts/bootstrap_chain.sh`; hash archived |
 
-原则：源码是火种，stage0 是火种；不要只留最新二进制。保留任何还能编译当前源码的旧版本；每次 release 更新火种包、SHA256SUMS、签名与 git.bundle。
+Principle: source and stage0 are the seeds. Keep every older release that can still build current source; update fire package, SHA256SUMS, signatures, and git.bundle on each release.
 
-## 8. 签名发布
+## 8. Signed Releases and Automation
 
-- 提交要求：作者 `li63050a <li63050@foxmail.com>`，提交必须 GPG/SSH 签名。
-- 发布：`sha256sum` 清单 + 对 SHA256SUMS 的分离签名（如 `gpg --detach-sign`），与火种包一起归档。
-- 用户密钥请离线备份；不要提交任何私钥或 token。
-
-## 9. 恢复演练
-
-建议每季度用火种包在干净机器重建一次 hello world + 全量测试；每半年从 stage0 全量重建最新版并记录哈希与耗时。联系人：仓库维护者 `li63050a`。
-
-
-## 7. 自动化构建、备份与发行
-
-- 版本与工具链集中在 `li.release.toml` 与 `VERSION`（当前 `0.3.0-dev`；Rust 1.101.0、Python 3.12）；`scripts/preflight.sh` 负责校验，CI 设置 `STRICT_TOOLCHAIN=1` 严格失败。
-- 一键入口：`./install.sh --script <build|hello|test|preflight|selfhost|bootstrap|fire|backup|release-dryrun>`，或直接 `bash scripts/oneclick.sh <命令>`。
-- 自举链：`bash scripts/bootstrap_chain.sh` = Rust stage0 → stage0 编译 li 前端 stage1 → stage1 自编译 stage2（`--verify` 追加 stage3 比对）。
-- 火种包/备份：`bash scripts/backup.sh --out dist` 会先确保 stage0→stage1→stage2 自举链产物，再生成 `fire-YYYYMMDD.tar.gz`（含源码、stage0、tests、`bootstrap/stage1`、`bootstrap/stage2` 产物、git.bundle、SHA256SUMS）并附 `.sha256`。
-- 自动发行：推送 `v*` 标签触发 `.github/workflows/release.yml`，严格预检 → 构建 stage0 → 全量门禁 → `scripts/release.sh --dry-run` 生成火种包/源码包/SHA256SUMS → 自动创建 GitHub Release。每周一 `.github/workflows/backup.yml` 自动生成并上传火种包 artifact（保留 90 天）。
-- 用户安装/升级：`install.sh` 默认从 GitHub Release 拉取最新火种包，解压到 `~/.local/li/versions/<tag>`，检测到旧版自动切换 `current` 与 `~/.local/bin/li`；`--version` 可指定版本。
+- Commits: author `li63050a <li63050@foxmail.com>`, GPG/SSH signed.
+- Releases: `sha256sum` manifest plus detached signature over SHA256SUMS; never commit private keys or tokens.
+- Version/toolchain pins live in `li.release.toml` and `VERSION`; `scripts/preflight.sh` checks them and CI sets `STRICT_TOOLCHAIN=1`.
+- One-click: `./install.sh --script <build|hello|test|preflight|selfhost|bootstrap|fire|backup|release-dryrun>` or `bash scripts/oneclick.sh <cmd>`.
+- Bootstrap chain: `bash scripts/bootstrap_chain.sh` builds and archives native x86-64 stage1 and verifies a lexer smoke sample.
+- Backup: `bash scripts/backup.sh --out dist` creates `fire-YYYYMMDD.tar.gz` with source, stage0, tests, native stage1, git.bundle, and SHA256SUMS.
+- Release: `.github/workflows/release.yml` builds stage0, runs gates, creates fire/source packages and GitHub Release; `.github/workflows/backup.yml` uploads weekly fire-package artifacts (90-day retention).
+- User install/upgrade: `install.sh` installs latest release under `~/.local/li/versions/<tag>` and updates `~/.local/li/current` and `~/.local/bin/li`.

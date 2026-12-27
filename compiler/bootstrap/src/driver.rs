@@ -1,7 +1,6 @@
-//! 编译驱动：模块装载、依赖解析、构建、运行、测试、审计报告、增量缓存。
+//! 编译驱动：模块装载、依赖解析、构建、运行、测试、审计报告、增量缓存。 | EN: Compilation driver: module loading, dependency resolution, build, run, test, audit report, incremental cache.
 
 use crate::ast;
-use crate::bytecode::{self, FunctionObj, LinkOptions};
 use crate::lexer;
 use crate::lir::CheckedProgram;
 use crate::parser;
@@ -13,9 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Instant;
 
-// ============================ 哈希与 JSON 辅助 ============================
+// ============================ 哈希与 JSON 辅助 ============================ | EN: hash and JSON helpers
 
-/// FNV-1a 64 位哈希（用于增量缓存键与构建标识）
+/// FNV-1a 64 位哈希（用于增量缓存键与构建标识） | EN: FNV-1a 64-bit hash (for incremental cache keys and build IDs)
 pub fn fnv1a64(data: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf29ce484222325;
     for &b in data {
@@ -41,7 +40,7 @@ pub fn json_escape(s: &str) -> String {
     out
 }
 
-/// 生成编译期不安全使用报告（JSON）
+/// 生成编译期不安全使用报告（JSON） | EN: Generate compile-time unsafe usage report (JSON)
 pub fn unsafe_report_json(p: &CheckedProgram, target: &str) -> String {
     let mut s = String::new();
     s.push_str("{\n");
@@ -76,9 +75,9 @@ pub fn unsafe_report_json(p: &CheckedProgram, target: &str) -> String {
     s
 }
 
-// ============================ 注册表 ============================
+// ============================ 注册表 ============================ | EN: registry
 
-/// 读取 audit/unsafe_registry.toml 中状态为 approved 的公开不安全函数
+/// 读取 audit/unsafe_registry.toml 中状态为 approved 的公开不安全函数 | EN: Read public unsafe functions marked approved in audit/unsafe_registry.toml
 pub fn load_registry(root: &Path) -> HashSet<String> {
     let mut set = HashSet::new();
     let p = root.join("audit").join("unsafe_registry.toml");
@@ -96,7 +95,7 @@ pub fn load_registry(root: &Path) -> HashSet<String> {
     set
 }
 
-// ============================ 模块装载 ============================
+// ============================ 模块装载 ============================ | EN: module loading
 
 #[derive(Clone, Debug)]
 pub struct PackageMeta {
@@ -104,7 +103,7 @@ pub struct PackageMeta {
     pub kind: String, // "lib" | "bin"
     pub module_path: Vec<String>,
     pub root_dir: PathBuf,
-    pub deps: Vec<(String, String)>, // (分类, 库名)
+    pub deps: Vec<(String, String)>, // (分类, 库名) | EN: (category, library name)
 }
 
 fn rel_display(path: &Path, root: &Path) -> String {
@@ -117,7 +116,7 @@ fn parse_file(path: &Path, root: &Path) -> Result<ast::Program, String> {
     parser::parse(toks).map_err(|e| format!("{}: {}", rel_display(path, root), e))
 }
 
-/// 递归加载一个模块文件及其 `mod xxx;` 子模块
+/// 递归加载一个模块文件及其 `mod xxx;` 子模块 | EN: Recursively load a module file and its `mod xxx;` submodules
 fn load_module_file(
     file: &Path,
     mod_path: Vec<String>,
@@ -171,7 +170,7 @@ fn load_module_file(
     Ok(String::new())
 }
 
-/// 从 libs/<cat>/<name> 加载库包及其依赖（依赖先入列）
+/// 从 libs/<cat>/<name> 加载库包及其依赖（依赖先入列） | EN: Load library package from libs/<cat>/<name> and its dependencies (dependencies first)
 pub fn load_lib(
     root: &Path,
     cat: &str,
@@ -211,7 +210,7 @@ pub fn load_lib(
     Ok(())
 }
 
-/// 加载包目录（含 li.toml）
+/// 加载包目录（含 li.toml） | EN: Load a package directory (containing li.toml)
 pub fn load_package(pkg_dir: &Path, root: &Path) -> Result<(PackageMeta, Vec<ModuleAst>), String> {
     let toml_path = pkg_dir.join("li.toml");
     let src = std::fs::read_to_string(&toml_path).map_err(|e| format!("无法读取 {}: {}", toml_path.display(), e))?;
@@ -269,7 +268,7 @@ pub fn load_package(pkg_dir: &Path, root: &Path) -> Result<(PackageMeta, Vec<Mod
     ))
 }
 
-/// 从源码中扫描 `use 分类::库名;` 自动加载官方库（用于独立文件 / examples）
+/// 从源码中扫描 `use 分类::库名;` 自动加载官方库（用于独立文件 / examples） | EN: Scan source for `use category::library;` to auto-load official libraries (for standalone files / examples)
 fn auto_load_uses(file: &Path, root: &Path, loaded: &mut HashSet<String>, modules: &mut Vec<ModuleAst>) -> Result<(), String> {
     let prog = parse_file(file, root)?;
     for item in &prog.items {
@@ -285,7 +284,7 @@ fn auto_load_uses(file: &Path, root: &Path, loaded: &mut HashSet<String>, module
     Ok(())
 }
 
-/// 加载独立源文件（examples / tests/e2e）为二进制或测试模块
+/// 加载独立源文件（examples / tests/e2e）为二进制或测试模块 | EN: Load a standalone source file (examples / tests/e2e) as a binary or test module
 pub fn load_standalone(file: &Path, root: &Path, test_build: bool) -> Result<Vec<ModuleAst>, String> {
     let abs = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
     let mut loaded = HashSet::new();
@@ -297,7 +296,7 @@ pub fn load_standalone(file: &Path, root: &Path, test_build: bool) -> Result<Vec
     Ok(modules)
 }
 
-/// 为库包生成测试用例：包源码 + tests/*.li（每个测试文件一个独立模块）
+/// 为库包生成测试用例：包源码 + tests/*.li（每个测试文件一个独立模块） | EN: Generate test cases for library packages: package source + tests/*.li (each test file is an independent module)
 pub fn package_test_cases(pkg_dir: &Path, root: &Path) -> Result<Vec<(String, Vec<ModuleAst>)>, String> {
     let (meta, lib_modules) = load_package(pkg_dir, root)?;
     let tests_dir = pkg_dir.join("tests");
@@ -329,7 +328,7 @@ pub fn package_test_cases(pkg_dir: &Path, root: &Path) -> Result<Vec<(String, Ve
     Ok(out)
 }
 
-/// 收集指定路径下的全部测试用例
+/// 收集指定路径下的全部测试用例 | EN: Collect all test cases under the given path
 pub fn collect_tests(path: Option<&Path>, root: &Path) -> Result<Vec<(String, Vec<ModuleAst>)>, String> {
     let mut out = Vec::new();
     match path {
@@ -396,9 +395,9 @@ fn walk_li_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for p in sorted_entries(dir) {
         if p.is_dir() {
             let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("");
-            // 跳过构建目录与非 #[test] 测试目录：
-            //   negative（负例，由脚本断言编译失败）、e2e（独立程序，由脚本用 li run/build 运行）、
-            //   differential（差分脚本，非 li 测试）。
+            // 跳过构建目录与非 #[test] 测试目录： | EN: Skip build directories and non-#[test] test directories:
+            //   negative（负例，由脚本断言编译失败）、e2e（独立程序，由脚本用 li run/build 运行）、 | EN: negative (negative cases where scripts assert compilation fails), e2e (standalone programs run by scripts via li run/build),
+            //   differential（差分脚本，非 li 测试）。 | EN: differential (differential scripts, not li tests).
             if name.starts_with('.')
                 || name == "target"
                 || name == "build"
@@ -418,7 +417,7 @@ fn walk_li_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-// ============================ 编译（字节码后端 + 增量缓存） ============================
+// ============================ 编译（原生后端 + 增量缓存） ============================ | EN: compilation (native path + incremental cache)
 
 pub struct BuildCtx {
     pub root: PathBuf,
@@ -432,7 +431,7 @@ pub struct BuildCtx {
     pub feature_list: Vec<String>,
     pub target_os: String,
     pub target_arch: String,
-    /// 优化等级：0 = 关闭；1 = LIR 优化器 v1（默认，M2）
+    /// 优化等级：0 = 关闭；1 = LIR 优化器 v1（默认，M2） | EN: Optimization level: 0 = off; 1 = LIR optimizer v1 (default, M2)
     pub opt_level: u8,
 }
 
@@ -444,12 +443,11 @@ pub struct CacheStats {
 
 pub struct Compiled {
     pub checked: CheckedProgram,
-    pub funcs: Vec<FunctionObj>,
     pub cache: CacheStats,
     pub audit_json: String,
 }
 
-/// 语义分析 + 逐函数编码（带函数级增量缓存）
+/// 语义分析 + LIR 优化（原生后端直接消费 CheckedProgram）。 | EN: Semantic analysis + LIR optimization (native backends consume CheckedProgram directly).
 pub fn compile_front(modules: Vec<ModuleAst>, ctx: &BuildCtx) -> Result<Compiled, Vec<String>> {
     let registry = load_registry(&ctx.root);
     let opts = SemaOptions {
@@ -463,7 +461,7 @@ pub fn compile_front(modules: Vec<ModuleAst>, ctx: &BuildCtx) -> Result<Compiled
         implicit_alias: ctx.implicit_alias.clone(),
     };
     let mut checked = sema::check(modules, &opts).map_err(|ds: Vec<Diag>| ds.iter().map(|d| format!("编译错误 {}", d)).collect::<Vec<_>>())?;
-    // M2：LIR 优化器 v1（可在 build 时用 -O0 关闭）
+    // M2：LIR 优化器 v1（可在 build 时用 -O0 关闭） | EN: M2: LIR optimizer v1 (can be disabled at build time with -O0)
     if ctx.opt_level > 0 {
         let ostats = crate::optimizer::optimize_program(&mut checked);
         if ctx.verbose && ostats.total() > 0 {
@@ -480,75 +478,15 @@ pub fn compile_front(modules: Vec<ModuleAst>, ctx: &BuildCtx) -> Result<Compiled
         }
     }
 
-    let layout_sig = format!("{:?}", checked.structs);
-    let mut stats = CacheStats::default();
-    let mut funcs = Vec::new();
-    if !ctx.cache_dir.exists() {
-        let _ = std::fs::create_dir_all(&ctx.cache_dir);
-    }
-    for f in &checked.funcs {
-        let key_src = format!("{}|{}|{:?}", COMPILER_VERSION, layout_sig, f);
-        let key = format!("{:016x}", fnv1a64(key_src.as_bytes()));
-        let sub = ctx.cache_dir.join(&key[0..2]);
-        let cpath = sub.join(format!("{}.lof", key));
-        let mut obj_opt: Option<FunctionObj> = None;
-        if let Ok(bytes) = std::fs::read(&cpath) {
-            if let Ok(obj) = bytecode::decode_func_obj(&bytes) {
-                if obj.sym == f.sym && obj.params == f.params {
-                    obj_opt = Some(obj);
-                }
-            }
-        }
-        match obj_opt {
-            Some(obj) => {
-                stats.hits += 1;
-                funcs.push(obj);
-            }
-            None => {
-                stats.misses += 1;
-                let obj = bytecode::encode_lir_func(f).map_err(|e| vec![format!("字节码编码错误: {}", e)])?;
-                let _ = std::fs::create_dir_all(&sub);
-                let tmp = cpath.with_extension("tmp");
-                if std::fs::write(&tmp, bytecode::encode_func_obj(&obj)).is_ok() {
-                    let _ = std::fs::rename(&tmp, &cpath);
-                }
-                funcs.push(obj);
-            }
-        }
-    }
     let audit_json = unsafe_report_json(&checked, &ctx.target);
-    Ok(Compiled { checked, funcs, cache: stats, audit_json })
-}
-
-/// 链接为字节码镜像 `.libc`
-pub fn link_bytecode(compiled: &Compiled, ctx: &BuildCtx, source_desc: &str) -> Result<(Vec<u8>, bytecode::LinkStats), String> {
-    let meta = format!(
-        "target=bytecode\ncompiler={}\nstage=M1\nprofile=m1\npolicy={:?}\nsource={}\n",
-        COMPILER_VERSION, ctx.policy, source_desc
-    );
-    let opt = LinkOptions {
-        entry_sym: compiled.checked.entry.clone(),
-        test_syms: if ctx.test_build { compiled.checked.tests.clone() } else { vec![] },
-        meta,
-        audit: compiled.audit_json.clone(),
-        strip_unreachable: true,
-    };
-    bytecode::link(compiled.funcs.clone(), &opt)
+    Ok(Compiled { checked, cache: CacheStats::default(), audit_json })
 }
 
 pub fn default_cache_dir(root: &Path) -> PathBuf {
     root.join(".li-cache").join("fn")
 }
 
-/// 编译独立文件为镜像字节（普通程序）
-pub fn build_standalone_bytecode(file: &Path, ctx: &BuildCtx) -> Result<(Vec<u8>, Compiled, bytecode::LinkStats), String> {
-    let modules = load_standalone(file, &ctx.root, ctx.test_build)?;
-    let compiled = compile_front(modules, ctx).map_err(|es| es.join("\n"))?;
-    let (img, stats) = link_bytecode(&compiled, ctx, &file.to_string_lossy())?;
-    Ok((img, compiled, stats))
-}
-
-// ============================ 命令实现 ============================
+// ============================ 命令实现 ============================ | EN: command implementations
 
 fn parse_policy(s: &str) -> Result<Policy, String> {
     Policy::parse(s).ok_or_else(|| format!("无效策略 `{}`（可选 forbid / warn / allow）", s))
@@ -568,12 +506,12 @@ fn make_ctx(root: &Path, policy: Policy, target: &str, verbose: bool, alias: Opt
         target_os: match target {
             "aarch64-apple-darwin" => "darwin".into(),
             "x86_64-unknown-linux-gnu" => "linux".into(),
-            _ => "bytecode".into(),
+            _ => "unknown".into(),
         },
         target_arch: match target {
             "aarch64-apple-darwin" => "aarch64".into(),
             "x86_64-unknown-linux-gnu" => "x86_64".into(),
-            _ => "bytecode".into(),
+            _ => "unknown".into(),
         },
         opt_level: 1,
     }
@@ -582,7 +520,7 @@ fn make_ctx(root: &Path, policy: Policy, target: &str, verbose: bool, alias: Opt
 /// li build <path> ...
 pub fn cmd_build(args: &[String], root: &Path) -> i32 {
     let mut input: Option<String> = None;
-    let mut target = "bytecode".to_string();
+    let mut target = "x86_64-unknown-linux-gnu".to_string();
     let mut out: Option<String> = None;
     let mut policy = Policy::Allow;
     let mut report: Option<String> = None;
@@ -635,7 +573,7 @@ pub fn cmd_build(args: &[String], root: &Path) -> i32 {
         i += 1;
     }
     let Some(input_s) = input else {
-        eprintln!("用法：li build <源文件或包目录> [--target bytecode|aarch64-apple-darwin|x86_64-unknown-linux-gnu] [-O0|-O1] [-o 输出] [--policy forbid|warn|allow] [--unsafe-report 报告.json] [--emit-asm]");
+        eprintln!("用法：li build <源文件或包目录> [--target x86_64-unknown-linux-gnu|aarch64-apple-darwin] [-O0|-O1] [-o 输出] [--policy forbid|warn|allow] [--unsafe-report 报告.json] [--emit-asm]");
         return 2;
     };
     let path = if Path::new(&input_s).is_absolute() { PathBuf::from(&input_s) } else { root.join(&input_s) };
@@ -657,7 +595,7 @@ pub fn cmd_build(args: &[String], root: &Path) -> i32 {
                     return 1;
                 }
             };
-            let mut ctx = make_ctx(root, policy, "bytecode", verbose, meta.module_path.last().map(|n| (n.clone(), meta.module_path.clone())));
+            let mut ctx = make_ctx(root, policy, "x86_64-unknown-linux-gnu", verbose, meta.module_path.last().map(|n| (n.clone(), meta.module_path.clone())));
             ctx.lib_mode = true;
             ctx.opt_level = opt_level;
             match compile_front(modules, &ctx) {
@@ -711,7 +649,7 @@ pub fn cmd_build(args: &[String], root: &Path) -> i32 {
     build_from_modules(modules, &ctx, &out_name, out.as_deref(), report.as_deref(), emit_asm)
 }
 
-/// 按前端编译结果选择后端并产出文件
+/// 按前端编译结果选择后端并产出文件 | EN: Select backend from front-end compile result and produce files
 pub fn build_from_modules(
     modules: Vec<ModuleAst>,
     ctx: &BuildCtx,
@@ -752,42 +690,6 @@ pub fn build_from_modules(
         );
     }
     match ctx.target.as_str() {
-        "bytecode" => {
-            let (img, stats) = match link_bytecode(&compiled, ctx, name) {
-                Ok(x) => x,
-                Err(e) => {
-                    eprintln!("链接错误：{}", e);
-                    return 1;
-                }
-            };
-            let out_path = match out {
-                Some(o) => {
-                    if Path::new(o).is_absolute() {
-                        PathBuf::from(o)
-                    } else {
-                        ctx.root.join(o)
-                    }
-                }
-                None => ctx.root.join("build").join(format!("{}.libc", name)),
-            };
-            if let Some(parent) = out_path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if let Err(e) = std::fs::write(&out_path, &img) {
-                eprintln!("写入镜像失败：{}", e);
-                return 1;
-            }
-            println!(
-                "构建成功 [bytecode]：{}（{} 函数保留 / 输入 {}，消除 {}，字符串池 {}，{} 字节）",
-                rel_display(&out_path, &ctx.root),
-                stats.kept_funcs,
-                stats.input_funcs,
-                stats.removed_funcs,
-                stats.strings,
-                img.len()
-            );
-            0
-        }
         "aarch64-apple-darwin" => {
             let (asm_text, obj_bytes) = match crate::aarch64::compile_program(&compiled.checked) {
                 Ok(x) => x,
@@ -850,7 +752,7 @@ pub fn build_from_modules(
             0
         }
         "x86_64-unknown-linux-gnu" => {
-            // ---- M2：x86-64 原生后端（静态 ELF64，无 libc）----
+            // ---- M2：x86-64 原生后端（静态 ELF64，无 libc）---- | EN: M2: x86-64 native backend (static ELF64, no libc)
             let (asm_text, obj_bytes) = match crate::x86_64::compile_program(&compiled.checked) {
                 Ok(x) => x,
                 Err(e) => {
@@ -895,7 +797,7 @@ pub fn build_from_modules(
                 eprintln!("写入可执行文件失败：{}", e);
                 return 1;
             }
-            // 赋予可执行权限（0o755）
+            // 赋予可执行权限（0o755） | EN: Set executable permission (0o755)
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -919,7 +821,7 @@ pub fn build_from_modules(
     }
 }
 
-/// li run <file.li>：编译为字节码后启动独立 VM 子进程执行
+/// li run <file.li>：直接编译为 x86-64 原生 ELF64 临时可执行文件并在独立子进程中运行。 | EN: li run <file.li>: compile directly to a native x86-64 ELF64 temporary executable and run it in a separate process.
 pub fn cmd_run(args: &[String], root: &Path) -> i32 {
     let mut input: Option<String> = None;
     let mut policy = Policy::Allow;
@@ -958,54 +860,70 @@ pub fn cmd_run(args: &[String], root: &Path) -> i32 {
             return 2;
         }
     };
-    let ctx = make_ctx(root, policy, "bytecode", false, None);
-    let (img, _compiled, _stats) = match build_standalone_bytecode(&abs, &ctx) {
-        Ok(x) => x,
+    let modules = match load_standalone(&abs, root, false) {
+        Ok(m) => m,
         Err(e) => {
-            for line in e.lines() {
-                eprintln!("{}", line);
+            eprintln!("{}", e);
+            return 1;
+        }
+    };
+    let ctx = make_ctx(root, policy, "x86_64-unknown-linux-gnu", false, None);
+    let compiled = match compile_front(modules, &ctx) {
+        Ok(c) => c,
+        Err(es) => {
+            for e in es {
+                eprintln!("{}", e);
             }
             return 1;
         }
     };
-    let tmp_dir = root.join("build").join(".run");
-    let _ = std::fs::create_dir_all(&tmp_dir);
-    let stem = abs.file_stem().and_then(|s| s.to_str()).unwrap_or("program");
-    let img_path = tmp_dir.join(format!("{}.libc", stem));
-    if let Err(e) = std::fs::write(&img_path, &img) {
-        eprintln!("写入镜像失败：{}", e);
-        return 1;
+    for w in &compiled.checked.warnings {
+        eprintln!("{}", w);
     }
-    let exe = match std::env::current_exe() {
-        Ok(p) => p,
+    let (_asm, obj) = match crate::x86_64::compile_program(&compiled.checked) {
+        Ok(x) => x,
         Err(e) => {
-            eprintln!("无法定位 li 可执行文件：{}", e);
+            eprintln!("原生后端错误：{}", e);
             return 1;
         }
     };
-    // 每次运行都启动全新进程执行 VM：不搞常驻宿主、不跳过进程边界
-    // 支持通过环境变量放宽 VM 执行步数上限（自举前端在 VM 中编译大源码时需要）。
-    let step_limit: u64 = std::env::var("LI_MAX_STEPS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .filter(|n| *n > 0)
-        .unwrap_or(500_000_000);
-    let status = Command::new(&exe)
-        .arg("vm")
-        .arg("--max-steps")
-        .arg(step_limit.to_string())
-        .arg(&img_path)
-        .status();
-    match status {
+    let exe = match crate::elf_link::link_executable(&[obj], "__li_entry") {
+        Ok(x) => x,
+        Err(e) => {
+            eprintln!("ELF 链接错误：{}", e);
+            return 1;
+        }
+    };
+    if let Err(e) = crate::elf_link::validate_elf_executable(&exe) {
+        eprintln!("ELF 结构校验失败：{}", e);
+        return 1;
+    }
+    let tmp_dir = root.join("build").join(".run");
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    let stem = abs.file_stem().and_then(|s| s.to_str()).unwrap_or("program");
+    let exe_path = tmp_dir.join(format!("{}_x86_64", stem));
+    if let Err(e) = std::fs::write(&exe_path, &exe) {
+        eprintln!("写入原生可执行文件失败：{}", e);
+        return 1;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if let Err(e) = std::fs::set_permissions(&exe_path, std::fs::Permissions::from_mode(0o755)) {
+            eprintln!("设置可执行权限失败：{}", e);
+            return 1;
+        }
+    }
+    match Command::new(&exe_path).status() {
         Ok(st) => st.code().unwrap_or(1),
         Err(e) => {
-            eprintln!("启动 VM 子进程失败：{}", e);
+            eprintln!("启动原生可执行文件失败：{}", e);
             1
         }
     }
 }
 
-/// li test [path]：每个用例完整编译 → 链接 → 启动独立进程 → 运行 → 退出
+/// li test [path]：每个用例完整编译 → 链接 → 启动独立进程 → 运行 → 退出 | EN: li test [path]: compile -> link -> launch a separate process -> run -> exit for each case
 pub fn cmd_test(path: Option<&str>, root: &Path, verbose: bool, json_out: Option<&str>) -> i32 {
     let t0 = Instant::now();
     let p_opt = path.map(PathBuf::from);
@@ -1020,13 +938,6 @@ pub fn cmd_test(path: Option<&str>, root: &Path, verbose: bool, json_out: Option
         eprintln!("没有找到任何测试");
         return 2;
     }
-    let exe = match std::env::current_exe() {
-        Ok(p) => p,
-        Err(e) => {
-            eprintln!("无法定位 li 可执行文件：{}", e);
-            return 1;
-        }
-    };
     let tmp_dir = root.join("build").join(".test");
     let _ = std::fs::create_dir_all(&tmp_dir);
     let mut total_files = 0usize;
@@ -1041,7 +952,7 @@ pub fn cmd_test(path: Option<&str>, root: &Path, verbose: bool, json_out: Option
     for (idx, (name, modules)) in cases.iter().enumerate() {
         total_files += 1;
         let (target_os, target_arch, alias) = infer_alias(modules);
-        let mut ctx = make_ctx(root, Policy::Allow, "bytecode", verbose, alias);
+        let mut ctx = make_ctx(root, Policy::Allow, "x86_64-unknown-linux-gnu", verbose, alias);
         ctx.test_build = true;
         ctx.target_os = target_os;
         ctx.target_arch = target_arch;
@@ -1063,21 +974,43 @@ pub fn cmd_test(path: Option<&str>, root: &Path, verbose: bool, json_out: Option
         total_cache_hits += compiled.cache.hits;
         total_cache_misses += compiled.cache.misses;
         let n_tests = compiled.checked.tests.len();
-        let (img, _stats) = match link_bytecode(&compiled, &ctx, name) {
+        let (_asm, obj) = match crate::x86_64::compile_program(&compiled.checked) {
             Ok(x) => x,
             Err(e) => {
-                println!("[失败] {}（链接错误：{}）", name, e);
+                println!("[失败] {}（原生后端错误：{}）", name, e);
+                failed_names.push(name.clone());
+                json_rows.push(format!(
+                    "    {{\"name\": \"{}\", \"status\": \"codegen_error\", \"tests\": {}, \"passed\": 0}}",
+                    json_escape(name), n_tests
+                ));
+                continue;
+            }
+        };
+        let exe_bytes = match crate::elf_link::link_executable(&[obj], "__li_entry") {
+            Ok(x) => x,
+            Err(e) => {
+                println!("[失败] {}（ELF 链接错误：{}）", name, e);
                 failed_names.push(name.clone());
                 continue;
             }
         };
-        let img_path = tmp_dir.join(format!("case_{}.libc", idx));
-        if let Err(e) = std::fs::write(&img_path, &img) {
-            println!("[失败] {}（写入镜像失败：{}）", name, e);
+        if let Err(e) = crate::elf_link::validate_elf_executable(&exe_bytes) {
+            println!("[失败] {}（ELF 校验失败：{}）", name, e);
             failed_names.push(name.clone());
             continue;
         }
-        let output = Command::new(&exe).arg("vm").arg(&img_path).output();
+        let bin_path = tmp_dir.join(format!("case_{}_x86_64", idx));
+        if let Err(e) = std::fs::write(&bin_path, &exe_bytes) {
+            println!("[失败] {}（写入原生可执行文件失败：{}）", name, e);
+            failed_names.push(name.clone());
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&bin_path, std::fs::Permissions::from_mode(0o755));
+        }
+        let output = Command::new(&bin_path).output();
         let (code, stdout, stderr) = match output {
             Ok(o) => (
                 o.status.code().unwrap_or(1),
@@ -1122,7 +1055,7 @@ pub fn cmd_test(path: Option<&str>, root: &Path, verbose: bool, json_out: Option
             passed_in_file,
             code
         ));
-        let _ = std::fs::remove_file(&img_path);
+        let _ = std::fs::remove_file(&bin_path);
     }
     let elapsed = t0.elapsed().as_secs_f64();
     println!(
@@ -1162,16 +1095,17 @@ pub fn cmd_test(path: Option<&str>, root: &Path, verbose: bool, json_out: Option
 }
 
 fn infer_alias(modules: &[ModuleAst]) -> (String, String, Option<(String, Vec<String>)>) {
-    // 独立测试文件（modules 末尾为 root=["main"]）：自动加载的官方库不作为隐式别名，
-    // 否则会与测试文件中的 `use core::base;` 冲突（曾报“别名 base 重复导入”）。
+    // 独立测试文件（modules 末尾为 root=["main"]）：自动加载的官方库不作为隐式别名， | EN: Standalone test file (modules ends with root=["main"]): auto-loaded official libraries are not implicit aliases,
+    // 否则会与测试文件中的 `use core::base;` 冲突（曾报“别名 base 重复导入”）。 | EN: Otherwise it conflicts with `use core::base;` in test files (previously reported duplicate import alias base).
+    // 测试统一在 x86-64 原生目标上编译执行（cfg 目标为 linux/x86_64）。 | EN: Tests compile and run on the unified x86-64 native target (cfg target linux/x86_64).
     if let Some(last) = modules.last() {
         if last.root == vec!["main".to_string()] {
-            return ("bytecode".into(), "bytecode".into(), None);
+            return ("linux".into(), "x86_64".into(), None);
         }
         let alias = last.root.last().cloned().unwrap_or_default();
-        return ("bytecode".into(), "bytecode".into(), Some((alias, last.root.clone())));
+        return ("linux".into(), "x86_64".into(), Some((alias, last.root.clone())));
     }
-    ("bytecode".into(), "bytecode".into(), None)
+    ("linux".into(), "x86_64".into(), None)
 }
 
 /// li audit <file> [--policy forbid|warn|allow] [--out report.json] [--fail-on-unsafe]
@@ -1244,7 +1178,7 @@ pub fn cmd_audit(args: &[String], root: &Path) -> i32 {
             }
         }
     };
-    let mut ctx = make_ctx(root, policy, "bytecode", false, alias);
+    let mut ctx = make_ctx(root, policy, "x86_64-unknown-linux-gnu", false, alias);
     ctx.lib_mode = lib_mode;
     match compile_front(modules, &ctx) {
         Ok(c) => {
@@ -1282,79 +1216,6 @@ pub fn cmd_audit(args: &[String], root: &Path) -> i32 {
                 eprintln!("{}", e);
             }
             1
-        }
-    }
-}
-
-/// li vm <镜像.libc> [--disasm]
-pub fn cmd_vm(args: &[String], root: &Path) -> i32 {
-    let mut img_path: Option<String> = None;
-    let mut disasm = false;
-    let mut step_limit: u64 = 500_000_000;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "--disasm" => disasm = true,
-            "--max-steps" => {
-                i += 1;
-                if i < args.len() {
-                    step_limit = args[i].parse().unwrap_or(step_limit);
-                }
-            }
-            s if !s.starts_with('-') && img_path.is_none() => img_path = Some(s.to_string()),
-            _ => {}
-        }
-        i += 1;
-    }
-    let Some(ip) = img_path else {
-        eprintln!("用法：li vm <镜像.libc> [--disasm]");
-        return 2;
-    };
-    let p = if Path::new(&ip).is_absolute() { PathBuf::from(&ip) } else { root.join(&ip) };
-    let bytes = match std::fs::read(&p) {
-        Ok(b) => b,
-        Err(e) => {
-            eprintln!("无法读取镜像 {}: {}", p.display(), e);
-            return 1;
-        }
-    };
-    let image = match bytecode::LinkedImage::from_bytes(&bytes) {
-        Ok(i) => i,
-        Err(e) => {
-            eprintln!("{}", e);
-            return 1;
-        }
-    };
-    if let Err(e) = bytecode::verify_image(&image) {
-        eprintln!("{}", e);
-        return 1;
-    }
-    if disasm {
-        for (fi, f) in image.funcs.iter().enumerate() {
-            println!("函数 #{} {}（参数 {}，局部槽 {}，最大栈 {}）", fi, f.name, f.n_params, f.n_locals, f.max_stack);
-            let start = f.entry_offset as usize;
-            let code = &image.code[start..start + f.code_len as usize];
-            let mut pc = 0usize;
-            while pc < code.len() {
-                match bytecode::disasm_one(code, pc) {
-                    Some((text, sz)) => {
-                        println!("  {:04X}: {}", pc, text);
-                        pc += sz;
-                    }
-                    None => break,
-                }
-            }
-        }
-        return 0;
-    }
-    let mut vm = crate::vm::Vm::new(image);
-    vm.set_step_limit(step_limit);
-    match vm.run() {
-        Ok(code) => code,
-        Err(crate::vm::VmError::Exit(c)) => c,
-        Err(crate::vm::VmError::Trap(msg)) => {
-            eprintln!("运行时陷阱：{}", msg);
-            70
         }
     }
 }
@@ -1409,7 +1270,7 @@ pub fn cmd_targets(args: &[String], root: &Path) -> i32 {
     0
 }
 
-/// li emu <exe>：用内置 AArch64 模拟器交叉验证自研后端产出的 Mach-O 可执行文件
+/// li emu <exe>：用内置 AArch64 模拟器交叉验证自研后端产出的 Mach-O 可执行文件 | EN: li emu <exe>: cross-check Mach-O executables from the in-house backend with the built-in AArch64 emulator
 pub fn cmd_emu(args: &[String], root: &Path) -> i32 {
     let mut input: Option<String> = None;
     let mut max_steps: u64 = 10_000_000;
@@ -1458,12 +1319,12 @@ pub fn cmd_emu(args: &[String], root: &Path) -> i32 {
 /// li version
 pub fn cmd_version() -> i32 {
     println!("li 种子编译器 {}（M2 施工段；Rust 种子，零第三方依赖）", COMPILER_VERSION);
-    println!("字节码格式 LIBC v1；原生后端：aarch64-apple-darwin（自研 AArch64 汇编器/对象生成器/链接器）、x86_64-unknown-linux-gnu（自研机器码编码器/ELF 对象写出/ELF 链接器）");
+    println!("原生后端：aarch64-apple-darwin（自研 AArch64 汇编器/对象生成器/链接器）、x86_64-unknown-linux-gnu（自研机器码编码器/ELF 对象写出/ELF 链接器）");
     0
 }
 
-/// `li tokens <源文件.li>`：输出规范化 token 流（每行 `行:列\t种类\t载荷`）。
-/// 作为 M3 li 前端词法器的参考实现，供 `scripts/diff_front.py` 差分比对。
+/// `li tokens <源文件.li>`：输出规范化 token 流（每行 `行:列\t种类\t载荷`）。 | EN: `li tokens <source.li>`: emit canonical token stream (one `line:col\tkind\tpayload` per line).
+/// 作为 M3 li 前端词法器的参考实现，供 `scripts/diff_front.py` 差分比对。 | EN: Reference implementation for the M3 li front-end lexer, used by `scripts/diff_front.py` differential comparison.
 pub fn cmd_tokens(args: &[String], root: &Path) -> i32 {
     if args.is_empty() {
         eprintln!("用法：li tokens <源文件.li>");
@@ -1495,7 +1356,7 @@ pub fn cmd_tokens(args: &[String], root: &Path) -> i32 {
     }
 }
 
-/// `li ast <源文件.li>`：解析并以规范通用树转储 AST（M3.2 前端语法分析器差分口径）
+/// `li ast <源文件.li>`：解析并以规范通用树转储 AST（M3.2 前端语法分析器差分口径） | EN: `li ast <source.li>`: parse and dump AST in canonical generic tree format (M3.2 front-end parser differential baseline)
 pub fn cmd_ast(args: &[String], root: &Path) -> i32 {
     if args.is_empty() {
         eprintln!("用法：li ast <源文件.li>");
@@ -1529,300 +1390,4 @@ pub fn cmd_ast(args: &[String], root: &Path) -> i32 {
             1
         }
     }
-}
-
-/// `li asm <字节码清单.lasm> [-o 输出.libc]`：把 li 语言发射器产出的 LASM1 文本清单
-/// 汇编链接为可执行的 `.libc` 字节码镜像（M3.3b 过渡桥：li 侧无需拼接二进制字节，
-/// 由种子负责编码/链接；产出的镜像由种子 VM 新进程执行校验）。
-pub fn cmd_asm(args: &[String], root: &Path) -> i32 {
-    let mut input: Option<String> = None;
-    let mut out_path: Option<String> = None;
-    let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
-            "-o" | "--out" => {
-                i += 1;
-                if i < args.len() {
-                    out_path = Some(args[i].clone());
-                }
-            }
-            s if !s.starts_with('-') && input.is_none() => input = Some(s.to_string()),
-            other => {
-                eprintln!("未知参数：{}", other);
-                return 2;
-            }
-        }
-        i += 1;
-    }
-    let Some(inp) = input else {
-        eprintln!("用法：li asm <清单.lasm> [-o 输出.libc]");
-        return 2;
-    };
-    let p = if Path::new(&inp).is_absolute() { PathBuf::from(&inp) } else { root.join(&inp) };
-    let text = match std::fs::read_to_string(&p) {
-        Ok(s) => s,
-        Err(e) => {
-            eprintln!("读取失败 {}：{}", p.display(), e);
-            return 1;
-        }
-    };
-    match assemble_lasm(&text, &inp) {
-        Ok((img, nfun)) => {
-            let outp = match out_path {
-                Some(o) => {
-                    let q = PathBuf::from(&o);
-                    if q.is_absolute() { q } else { root.join(o) }
-                }
-                None => root.join("build").join("out.libc"),
-            };
-            if let Some(parent) = outp.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if let Err(e) = std::fs::write(&outp, &img) {
-                eprintln!("写入失败 {}：{}", outp.display(), e);
-                return 1;
-            }
-            println!("汇编成功 [bytecode]：{}（{} 函数，{} 字节）", outp.display(), nfun, img.len());
-            0
-        }
-        Err(e) => {
-            eprintln!("汇编错误：{}", e);
-            1
-        }
-    }
-}
-
-fn lasm_unescape(s: &str) -> Result<String, String> {
-    let b: Vec<char> = s.chars().collect();
-    let mut out = String::new();
-    let mut i = 0usize;
-    while i < b.len() {
-        if b[i] == '\\' && i + 1 < b.len() {
-            let e = b[i + 1];
-            match e {
-                '\\' => { out.push('\\'); i += 2; }
-                '"' => { out.push('"'); i += 2; }
-                'n' => { out.push('\n'); i += 2; }
-                't' => { out.push('\t'); i += 2; }
-                'r' => { out.push('\r'); i += 2; }
-                '0' => { out.push('\0'); i += 2; }
-                'x' if i + 3 < b.len() => {
-                    let h: String = b[i + 2..i + 4].iter().collect();
-                    let v = u32::from_str_radix(&h, 16).map_err(|_| format!("非法 \\x 转义：{}", h))?;
-                    out.push(char::from_u32(v).ok_or("非法码点")?);
-                    i += 4;
-                }
-                _ => return Err(format!("未知转义：\\{}", e)),
-            }
-        } else {
-            out.push(b[i]);
-            i += 1;
-        }
-    }
-    Ok(out)
-}
-
-fn lasm_opcode_and_kind(name: &str) -> Option<(u8, u8)> {
-    // kind: 0 无操作数, 1 u32, 2 i64, 3 f64 位型
-    use crate::bytecode::*;
-    Some(match name {
-        "nop" => (OP_NOP, 0),
-        "push.i64" => (OP_PUSH_I64, 2),
-        "push.f64" => (OP_PUSH_F64, 3),
-        "push.str" => (OP_PUSH_STR, 1),
-        "push.true" => (OP_PUSH_TRUE, 0),
-        "push.false" => (OP_PUSH_FALSE, 0),
-        "push.unit" => (OP_PUSH_UNIT, 0),
-        "pop" => (OP_POP, 0),
-        "dup" => (OP_DUP, 0),
-        "load" => (OP_LOAD, 1),
-        "store" => (OP_STORE, 1),
-        "add.i" => (OP_ADD_I, 0),
-        "sub.i" => (OP_SUB_I, 0),
-        "mul.i" => (OP_MUL_I, 0),
-        "div.i" => (OP_DIV_I, 0),
-        "rem.i" => (OP_REM_I, 0),
-        "neg.i" => (OP_NEG_I, 0),
-        "add.f" => (OP_ADD_F, 0),
-        "sub.f" => (OP_SUB_F, 0),
-        "mul.f" => (OP_MUL_F, 0),
-        "div.f" => (OP_DIV_F, 0),
-        "neg.f" => (OP_NEG_F, 0),
-        "add.s" => (OP_ADD_S, 0),
-        "eq.i" => (OP_EQ_I, 0),
-        "ne.i" => (OP_NE_I, 0),
-        "lt.i" => (OP_LT_I, 0),
-        "le.i" => (OP_LE_I, 0),
-        "gt.i" => (OP_GT_I, 0),
-        "ge.i" => (OP_GE_I, 0),
-        "eq.f" => (OP_EQ_F, 0),
-        "ne.f" => (OP_NE_F, 0),
-        "lt.f" => (OP_LT_F, 0),
-        "le.f" => (OP_LE_F, 0),
-        "gt.f" => (OP_GT_F, 0),
-        "ge.f" => (OP_GE_F, 0),
-        "eq.s" => (OP_EQ_S, 0),
-        "ne.s" => (OP_NE_S, 0),
-        "not" => (OP_NOT, 0),
-        "and" => (OP_AND, 0),
-        "or" => (OP_OR, 0),
-        "eq.b" => (OP_EQ_B, 0),
-        "ne.b" => (OP_NE_B, 0),
-        "cast.i2f" => (OP_CAST_I2F, 0),
-        "cast.f2i" => (OP_CAST_F2I, 0),
-        "bit.and" => (OP_BIT_AND, 0),
-        "bit.or" => (OP_BIT_OR, 0),
-        "bit.xor" => (OP_BIT_XOR, 0),
-        "shl" => (OP_SHL, 0),
-        "shr" => (OP_SHR, 0),
-        "jmp" => (OP_JMP, 1),
-        "jz" => (OP_JZ, 1),
-        "jnz" => (OP_JNZ, 1),
-        "call" => (OP_CALL, 1),
-        "builtin" => (OP_CALL_BUILTIN, 1),
-        "ret" => (OP_RET, 0),
-        "arr.new" => (OP_ARR_NEW, 0),
-        "arr.lit" => (OP_ARR_LIT, 1),
-        "arr.get" => (OP_ARR_GET, 0),
-        "arr.set" => (OP_ARR_SET, 0),
-        "arr.len" => (OP_ARR_LEN, 0),
-        "arr.push" => (OP_ARR_PUSH, 0),
-        "arr.pop" => (OP_ARR_POP, 0),
-        "arr.clone" => (OP_ARR_CLONE, 0),
-        "str.clone" => (OP_STR_CLONE, 0),
-        "str.len" => (OP_STR_LEN, 0),
-        "str.byte" => (OP_STR_BYTE, 0),
-        "str.slice" => (OP_STR_SLICE, 0),
-        "struct.new" => (OP_STRUCT_NEW, 1),
-        "field.get" => (OP_FIELD_GET, 1),
-        "field.set" => (OP_FIELD_SET, 1),
-        _ => return None,
-    })
-}
-
-fn assemble_lasm(text: &str, src_name: &str) -> Result<(Vec<u8>, usize), String> {
-    let lines: Vec<&str> = text.lines().collect();
-    if lines.is_empty() || lines[0] != "LASM1" {
-        return Err("缺少 LASM1 魔数行".into());
-    }
-    let mut li = 1usize;
-    if li >= lines.len() || !lines[li].starts_with("S ") {
-        return Err("缺少全局字符串池段（S <数量>）".into());
-    }
-    let scount: usize = lines[li][2..].trim().parse().map_err(|_| "字符串池数量非法")?;
-    li += 1;
-    let mut strings: Vec<String> = Vec::new();
-    for _ in 0..scount {
-        if li >= lines.len() || !lines[li].starts_with("S ") {
-            return Err("字符串池行数不足".into());
-        }
-        strings.push(lasm_unescape(&lines[li][2..])?);
-        li += 1;
-    }
-    let mut funcs: Vec<crate::bytecode::FunctionObj> = Vec::new();
-    while li < lines.len() {
-        let hl = lines[li];
-        if !hl.starts_with("函数 #") {
-            return Err(format!("第 {} 行：期望函数表头，实际 `{}`", li + 1, hl));
-        }
-        let rest = &hl["函数 #".len()..];
-        let sp = rest.find(' ').ok_or("函数表头缺少名字")?;
-        let num: usize = rest[..sp].parse().map_err(|_| "函数序号非法")?;
-        if num != funcs.len() {
-            return Err(format!("函数序号不连续：期望 #{}，实际 #{}", funcs.len(), num));
-        }
-        let after = &rest[sp + 1..];
-        let lp = after.find('（').ok_or("函数表头缺少参数段")?;
-        let sym = after[..lp].to_string();
-        let inner = after[lp..].trim_start_matches('（').trim_end_matches('）');
-        let mut nums: Vec<u32> = Vec::new();
-        let mut cur = String::new();
-        for ch in inner.chars() {
-            if ch.is_ascii_digit() {
-                cur.push(ch);
-            } else if !cur.is_empty() {
-                nums.push(cur.parse().map_err(|_| "表头数字非法")?);
-                cur.clear();
-            }
-        }
-        if !cur.is_empty() {
-            nums.push(cur.parse().map_err(|_| "表头数字非法")?);
-        }
-        if nums.len() != 3 {
-            return Err(format!("函数 `{}` 表头数字个数应为 3（参数/局部槽/最大栈），实际 {}", sym, nums.len()));
-        }
-        let n_params = nums[0];
-        let n_locals = nums[1];
-        let max_stack = nums[2];
-        li += 1;
-        let mut code: Vec<u8> = Vec::new();
-        while li < lines.len() && !lines[li].starts_with("函数 #") {
-            let il = lines[li];
-            if il.trim().is_empty() {
-                li += 1;
-                continue;
-            }
-            let colon = il.find(':').ok_or_else(|| format!("第 {} 行：缺少冒号", li + 1))?;
-            let off_txt = il[..colon].trim();
-            let expect_off: u32 = u32::from_str_radix(off_txt, 16).map_err(|_| format!("第 {} 行：偏移非法", li + 1))?;
-            if code.len() as u32 != expect_off {
-                return Err(format!("第 {} 行：偏移应为 {:04X}，实际 {}（代码当前 {} 字节）", li + 1, code.len(), off_txt, code.len()));
-            }
-            let instr = il[colon + 1..].trim();
-            let mut parts = instr.splitn(2, ' ');
-            let mn = parts.next().unwrap_or("");
-            let opnd = parts.next().unwrap_or("").trim();
-            let (op, kind) = lasm_opcode_and_kind(mn).ok_or_else(|| format!("第 {} 行：未知指令 `{}`", li + 1, mn))?;
-            code.push(op);
-            match kind {
-                0 => {
-                    if !opnd.is_empty() {
-                        return Err(format!("第 {} 行：指令 `{}` 不带操作数", li + 1, mn));
-                    }
-                }
-                1 => {
-                    let v: u32 = opnd.trim_start_matches('#').parse().map_err(|_| format!("第 {} 行：`{}` 操作数 `{}` 非法", li + 1, mn, opnd))?;
-                    code.extend_from_slice(&v.to_le_bytes());
-                }
-                2 => {
-                    let v: i64 = opnd.parse().map_err(|_| format!("第 {} 行：`{}` 立即数 `{}` 非法", li + 1, mn, opnd))?;
-                    code.extend_from_slice(&v.to_le_bytes());
-                }
-                3 => {
-                    let f: f64 = opnd.parse().map_err(|_| format!("第 {} 行：`{}` 浮点立即数 `{}` 非法", li + 1, mn, opnd))?;
-                    code.extend_from_slice(&(f.to_bits() as i64).to_le_bytes());
-                }
-                _ => return Err("内部错误".into()),
-            }
-            li += 1;
-        }
-        let params = vec![crate::lir::Ty::I64; n_params as usize];
-        funcs.push(crate::bytecode::FunctionObj {
-            sym,
-            params,
-            ret: crate::lir::Ty::Unit,
-            local_count: n_locals,
-            max_stack,
-            code,
-            relocs: Vec::new(),
-            strings: strings.clone(),
-            is_test: false,
-        });
-    }
-    if funcs.is_empty() {
-        return Err("清单中没有函数".into());
-    }
-    let entry = funcs.iter().position(|f| f.sym == "main::main").unwrap_or(0);
-    let entry_sym = funcs[entry].sym.clone();
-    let meta = format!("target=bytecode\ncompiler=0.2.1-M2-seed\nstage=M3-lasm-link\nsource={}\n", src_name);
-    let opt = crate::bytecode::LinkOptions {
-        entry_sym: Some(entry_sym),
-        test_syms: Vec::new(),
-        meta,
-        audit: "{\"entries\":[]}".to_string(),
-        strip_unreachable: false,
-    };
-    let n = funcs.len();
-    let (img, _stats) = crate::bytecode::link(funcs, &opt)?;
-    Ok((img, n))
 }

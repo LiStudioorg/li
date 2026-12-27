@@ -1,4 +1,4 @@
-// 负例：不可变变量不能取 &mut（M2）
+// 负例：不可变变量不能取 &mut（M2） | EN: Negative: immutable variable cannot take &mut (M2)
 fn main() {
     let x: i64 = 1;
     let r = &mut x;

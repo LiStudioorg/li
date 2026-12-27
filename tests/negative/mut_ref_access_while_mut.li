@@ -1,4 +1,4 @@
-// 负例：独占可变借用期间不能直接读取源变量（M2）
+// 负例：独占可变借用期间不能直接读取源变量（M2） | EN: Negative: cannot directly read source variable during exclusive mutable borrow (M2)
 fn main() {
     let mut a: i64 = 1;
     let r = &mut a;

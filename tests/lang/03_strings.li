@@ -1,4 +1,4 @@
-// 语言特性测试：字符串长度、切片（按 Unicode 字符）、字节访问、克隆与比较
+// 语言特性测试：字符串长度、切片（按 Unicode 字符）、字节访问、克隆与比较 | EN: Language feature test: string length, slicing (by Unicode chars), byte access, clone and comparison
 use core::base;
 
 #[test]

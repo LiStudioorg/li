@@ -1,17 +1,17 @@
-// sys/process 单元测试：环境变量与时钟；exit 的端到端测试见根 tests/e2e/sys_exit.li
+// sys/process 单元测试：环境变量与时钟；exit 的端到端测试见根 tests/e2e/sys_exit.li | EN: sys/process unit tests: env vars and clock; exit e2e tests live in root tests/e2e/sys_exit.li
 
 use core::base;
 
 #[test]
 fn test_env_functions() {
     __test_begin("process::env");
-    // 不存在的大型随机名变量一定是空
+    // 不存在的大型随机名变量一定是空 | EN: a large non-existent random variable name is always empty
     base::assert_eq_bool(env_exists("LI_TEST_SURELY_MISSING_9417"), false, "不存在的变量");
     base::assert_eq_str(env_or("LI_TEST_SURELY_MISSING_9417", "回落值"), "回落值", "env_or 回落");
     base::assert_eq_i64(env_i64("LI_TEST_SURELY_MISSING_9417", 42), 42, "env_i64 回落");
     let e = env("LI_TEST_SURELY_MISSING_9417");
     base::assert_eq_i64(e.len(), 0, "env 空串");
-    // 若测试脚本注入了标记变量则校验传递
+    // 若测试脚本注入了标记变量则校验传递 | EN: if the test script injected a marker variable, verify propagation
     let marker = env_or("LI_TEST_ENV_MARKER", "");
     if marker.len() > 0 {
         base::assert_eq_str(marker, "li-ok", "环境变量透传");

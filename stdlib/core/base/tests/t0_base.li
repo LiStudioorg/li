@@ -1,4 +1,4 @@
-// core/base 单元测试：断言函数与整数/字符串辅助函数
+// core/base 单元测试：断言函数与整数/字符串辅助函数 | EN: core/base unit tests: assertions and integer/string helpers
 
 #[test]
 fn test_int_helpers() {

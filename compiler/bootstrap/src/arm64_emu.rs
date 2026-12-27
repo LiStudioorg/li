@@ -1,6 +1,6 @@
-//! AArch64 模拟执行器：仅用于在非 macOS 宿主上交叉验证原生后端产出的 Mach-O 可执行文件语义。
-//! 支持自研后端发射的指令子集、LC_UNIXTHREAD 入口、write/exit 系统调用。
-//! 它不是 li 的正式执行引擎（正式执行引擎是自研字节码 VM）。
+//! AArch64 模拟执行器：仅用于在非 macOS 宿主上交叉验证原生后端产出的 Mach-O 可执行文件语义。 | EN: AArch64 emulator: used only to cross-check the semantics of Mach-O executables produced by the native backend on non-macOS hosts.
+//! 支持自研后端发射的指令子集、LC_UNIXTHREAD 入口、write/exit 系统调用。 | EN: Supports the instruction subset emitted by the in-house backend, LC_UNIXTHREAD entry, and write/exit syscalls.
+//! 它不是 li 的正式执行引擎（正式执行引擎是自研原生编译链）。 | EN: It is the cross-check/emulation helper, not the production execution engine (which is the native compiler).
 
 use crate::macho_link;
 
@@ -14,7 +14,7 @@ pub struct EmuResult {
 const STACK_SIZE: u64 = 64 * 1024;
 
 struct Machine {
-    text_mem: Vec<u8>, // 从 VM_BASE 起映射的 __TEXT 文件镜像（按页补齐）
+    text_mem: Vec<u8>, // 从 MACHO_IMAGE_BASE 起映射的 __TEXT 文件镜像（按页补齐） | EN: __TEXT file image mapped from MACHO_IMAGE_BASE (padded by page)
     vm_base: u64,
     stack: Vec<u8>,
     stack_base: u64,
@@ -123,7 +123,7 @@ impl Machine {
     }
 }
 
-/// 运行 Mach-O 可执行文件镜像（仅自研后端生成的指令子集）
+/// 运行 Mach-O 可执行文件镜像（仅自研后端生成的指令子集） | EN: Run a Mach-O executable image (only the instruction subset produced by the in-house backend)
 pub fn run_executable(exe: &[u8], max_steps: u64) -> Result<EmuResult, String> {
     let info = macho_link::inspect_executable(exe)?;
     let mut text_mem = exe.to_vec();
@@ -167,7 +167,7 @@ pub fn run_executable(exe: &[u8], max_steps: u64) -> Result<EmuResult, String> {
         let pc = m.pc;
         let next_pc = pc + 4;
 
-        // ---- 分支与返回 ----
+        // ---- 分支与返回 ---- | EN: branches and returns
         if insn == 0xD503201F || insn == 0xD65F03C0 {
             if insn == 0xD503201F {
                 m.pc = next_pc;
@@ -197,7 +197,7 @@ pub fn run_executable(exe: &[u8], max_steps: u64) -> Result<EmuResult, String> {
             m.pc = if m.cond(cond) { (pc as i64 + imm19 * 4) as u64 } else { next_pc };
             continue;
         }
-        // ---- 系统调用 ----
+        // ---- 系统调用 ---- | EN: system calls
         if (insn & 0xFFE0_001F) == 0xD400_0001 {
             let imm = (insn >> 5) & 0xFFFF;
             if imm != 0x80 {
@@ -256,10 +256,10 @@ pub fn run_executable(exe: &[u8], max_steps: u64) -> Result<EmuResult, String> {
             m.pc = next_pc;
             continue;
         }
-        // ---- 立即数算术 ----
+        // ---- 立即数算术 ---- | EN: immediate arithmetic
         if (insn & 0xFF80_0000) == 0x9100_0000 || (insn & 0xFF80_0000) == 0xD100_0000 || (insn & 0xFF80_0000) == 0xF100_0000 {
             let is_sub = (insn & 0x4000_0000) != 0;
-            let is_subs = (insn & 0x2000_0000) != 0; // bit 29 置位表示 SUBS
+            let is_subs = (insn & 0x2000_0000) != 0; // bit 29 置位表示 SUBS | EN: bit 29 set means SUBS
             let imm12 = ((insn >> 10) & 0xFFF) as u64;
             let rn = (insn >> 5) & 31;
             let rd = insn & 31;
@@ -276,7 +276,7 @@ pub fn run_executable(exe: &[u8], max_steps: u64) -> Result<EmuResult, String> {
             m.pc = next_pc;
             continue;
         }
-        // ---- 寄存器算术 ----
+        // ---- 寄存器算术 ---- | EN: register arithmetic
         if (insn & 0xFFE0_FC00) == 0x8B00_0000
             || (insn & 0xFFE0_FC00) == 0xCB00_0000
             || (insn & 0xFFE0_FC00) == 0xEB00_0000
@@ -370,7 +370,7 @@ pub fn run_executable(exe: &[u8], max_steps: u64) -> Result<EmuResult, String> {
             m.pc = next_pc;
             continue;
         }
-        // ---- 移位 ----
+        // ---- 移位 ---- | EN: shifts
         if (insn & 0xFFE0_FC00) == 0x9AC0_2000 || (insn & 0xFFE0_FC00) == 0x9AC0_2400 || (insn & 0xFFE0_FC00) == 0x9AC0_2800 {
             let op = insn & 0xFFE0_FC00;
             let rm = ((insn >> 16) & 31) as u32;

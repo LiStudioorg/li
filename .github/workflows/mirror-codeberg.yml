@@ -1,0 +1,70 @@
+name: Mirror to Codeberg and Gitea
+
+on:
+  schedule:
+    # 每天北京时间 00:00（UTC 16:00）自动同步
+    # Daily at 00:00 Beijing time (16:00 UTC).
+    - cron: '0 16 * * *'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror GitHub repo to Codeberg and Gitea
+        env:
+          MIRROR_SSH: ${{ secrets.MIRROR_SSH }}
+          SOURCE_URL: https://github.com/LiStudioorg/li.git
+          CODEBERG_URL: ssh://git@codeberg.org/LiStudioorg/li.git
+          GITEA_URL: git@gitea.com:LiStudioorg/li.git
+        run: |
+          set -euo pipefail
+
+          # ── 1. 写入私钥（同一把，两个平台共用） ──
+          # Write the private key (same key shared by both platforms).
+          mkdir -p ~/.ssh
+          printf '%s\n' "$MIRROR_SSH" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          # ── 2. 预置两台主机的主机公钥 ──
+          # Preload host public keys for both hosts.
+          ssh-keyscan -t ed25519 codeberg.org >> ~/.ssh/known_hosts 2>/dev/null
+          ssh-keyscan -t ed25519 gitea.com   >> ~/.ssh/known_hosts 2>/dev/null
+
+          # ── 3. 完整镜像克隆源仓库 ──
+          # Perform a complete mirror clone of the source repository.
+          git clone --mirror "$SOURCE_URL" repo.git
+          cd repo.git
+
+          # ── 4. 推到 Codeberg ──
+          # Push to Codeberg.
+          git remote set-url origin "$CODEBERG_URL"
+          git push --mirror origin
+
+          # ── 5. 推到 Gitea（新增一个 remote） ──
+          # Push to Gitea (add a new remote).
+          git remote add gitea "$GITEA_URL"
+          git push --mirror gitea
+
+          # ── 6. 分别校验两个目标 ──
+          # Verify both targets separately.
+          verify_remote() {
+            local remote="$1" label="$2"
+            echo "::group::Verification ($label)"
+            git for-each-ref --format='%(refname) %(objectname)' | sort > /tmp/local.refs
+            git ls-remote "$remote" | awk '{print $2" "$1}' | grep -v '^HEAD' | sort > /tmp/remote.refs
+            if diff -q /tmp/local.refs /tmp/remote.refs >/dev/null; then
+              echo "✅ $label: refs match exactly."
+            else
+              echo "⚠️ $label: ref mismatch"
+              diff /tmp/local.refs /tmp/remote.refs || true
+            fi
+            echo "::endgroup::"
+          }
+
+          verify_remote origin "Codeberg"
+          verify_remote gitea  "Gitea"

@@ -1,0 +1,92 @@
+// 原生 x86-64 数组与结构体验证：与 li run 输出逐字节差分 | EN: Native x86-64 array/struct verification: byte-for-byte differential with li run output
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+struct Line {
+    from: Point,
+    to: Point,
+    name: str,
+}
+
+impl Point {
+    fn new(x: i64, y: i64) -> Point {
+        return Point { x: x, y: y };
+    }
+
+    fn sum(&self) -> i64 {
+        return self.x + self.y;
+    }
+
+    fn shifted(&self, dx: i64) -> Point {
+        return Point { x: self.x + dx, y: self.y };
+    }
+}
+
+fn manhattan(p: &Point) -> i64 {
+    let ax: i64 = if p.x < 0 { 0 - p.x } else { p.x };
+    let ay: i64 = if p.y < 0 { 0 - p.y } else { p.y };
+    return ax + ay;
+}
+
+fn sum_slice(xs: &[i64]) -> i64 {
+    let mut s: i64 = 0;
+    let mut i: i64 = 0;
+    while i < xs.len() {
+        s = s + xs[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() -> i64 {
+    let mut a: [i64] = [1, 2, 3];
+    a.push(4);
+    a.set(0, 10);
+    __println_i64(a.len());
+    __println_i64(a.get(0));
+    __println_i64(a[1]);
+    __println_i64(a[3]);
+    let popped: i64 = a.pop();
+    __println_i64(popped);
+    __println_i64(a.len());
+    __println_i64(sum_slice(&a));
+
+    let mut c = a.clone();
+    c.push(9);
+    __println_i64(c.len());
+    __println_i64(a.len());
+    if c.is_empty() { __println("empty-bad"); } else { __println("not-empty"); }
+    let mut one: [i64] = [0];
+    let last: i64 = one.pop();
+    if one.is_empty() { __println("now-empty"); }
+
+    let names: [str] = ["alpha", "beta"];
+    __println(names.get(1).clone());
+    let flags: [bool] = [true, false];
+    if flags[0] { __println("flag-ok"); }
+    let fs: [f64] = [1.5, 2.5];
+    let fv: i64 = fs.get(1) as i64;
+    __println_i64(fv);
+
+    let mut p = Point::new(3, 4);
+    __println_i64(p.sum());
+    __println_i64(manhattan(&p));
+    p.x = p.x + 10;
+    __println_i64(p.x);
+    let q = p.shifted(1);
+    __println_i64(q.sum());
+
+    let l = Line { from: Point { x: 1, y: 2 }, to: Point { x: 5, y: 7 }, name: "diag" };
+    __println_i64(l.from.y + l.to.x);
+    __println(l.name.clone());
+
+    let pts: [Point] = [Point { x: 2, y: 3 }, Point { x: 4, y: 5 }];
+    __println_i64(pts.get(0).sum());
+    let mut pts2 = pts.clone();
+    pts2.push(Point { x: 6, y: 7 });
+    __println_i64(pts2.len());
+    __println_i64(pts2.get(2).sum());
+    return 0;
+}

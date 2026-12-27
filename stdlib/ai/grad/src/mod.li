@@ -1,21 +1,21 @@
 // =====================================================================
-// li 官方库 · ai/grad（自动微分/梯度库，参考实现）
-// 职责：提供均方误差损失及其梯度、线性模型损失/解析梯度/数值梯度（中心差分）、
-//       SGD 参数更新与最小二乘训练循环。
-// 说明：M1 无闭包/泛型，梯度校验以“线性模型 f(w)=w·x”作为可微样例，
-//       解析梯度与数值梯度可互相印证（差分测试）。
-// 本库为纯计算库，零 unsafe。
+// li 官方库 · ai/grad（自动微分/梯度库，参考实现） | EN: li official library · ai/grad (autodiff/gradient library, reference implementation)
+// 职责：提供均方误差损失及其梯度、线性模型损失/解析梯度/数值梯度（中心差分）、 | EN: Responsibility: MSE loss and gradient, linear-model loss/analytic gradient/numerical gradient (central difference),
+//       SGD 参数更新与最小二乘训练循环。 | EN: SGD parameter update and least-squares training loop.
+// 说明：M1 无闭包/泛型，梯度校验以“线性模型 f(w)=w·x”作为可微样例， | EN: Note: M1 has no closures/generics; gradient checks use linear model f(w)=w·x as the differentiable sample,
+//       解析梯度与数值梯度可互相印证（差分测试）。 | EN: Analytic and numerical gradients cross-check each other (differential tests).
+// 本库为纯计算库，零 unsafe。 | EN: This library is pure computation with zero unsafe.
 // =====================================================================
 use core::base;
 
-/// 空 f64 数组。
+/// 空 f64 数组。 | EN: Empty f64 array.
 fn empty_f64() -> [f64] {
     let mut a: [f64] = [0.0];
     a.pop();
     return a;
 }
 
-/// 均方误差：mean((pred[i] - target[i])^2)，要求长度一致。
+/// 均方误差：mean((pred[i] - target[i])^2)，要求长度一致。 | EN: Mean squared error: mean((pred[i] - target[i])^2), requiring equal length.
 pub fn mse_loss(pred: &[f64], target: &[f64]) -> f64 {
     let n: i64 = pred.len();
     if n != target.len() || n == 0 {
@@ -32,7 +32,7 @@ pub fn mse_loss(pred: &[f64], target: &[f64]) -> f64 {
     return s / nf;
 }
 
-/// MSE 对 pred 的梯度：2/n * (pred[i] - target[i])。
+/// MSE 对 pred 的梯度：2/n * (pred[i] - target[i])。 | EN: Gradient of MSE w.r.t. pred: 2/n * (pred[i] - target[i]).
 pub fn mse_grad(pred: &[f64], target: &[f64]) -> [f64] {
     let n: i64 = pred.len();
     if n != target.len() || n == 0 {
@@ -48,7 +48,7 @@ pub fn mse_grad(pred: &[f64], target: &[f64]) -> [f64] {
     return g;
 }
 
-/// 线性模型预测：w[0] 为偏置（bias），w[1..] 为权重；x 长度 = w.len() - 1。
+/// 线性模型预测：w[0] 为偏置（bias），w[1..] 为权重；x 长度 = w.len() - 1。 | EN: Linear model prediction: w[0] is bias, w[1..] are weights; len(x) = w.len() - 1.
 pub fn linear_predict(w: &[f64], x: &[f64]) -> f64 {
     let d: i64 = w.len() - 1;
     if d < 0 || d != x.len() {
@@ -63,13 +63,13 @@ pub fn linear_predict(w: &[f64], x: &[f64]) -> f64 {
     return s;
 }
 
-/// 单样本平方损失：(w·x - target)^2。
+/// 单样本平方损失：(w·x - target)^2。 | EN: Single-sample squared loss: (w·x - target)^2.
 pub fn linear_mse_loss(w: &[f64], x: &[f64], target: f64) -> f64 {
     let d: f64 = linear_predict(w, x) - target;
     return d * d;
 }
 
-/// 单样本平方损失对 w 的解析梯度：2*(pred - target)*[1, x...]。
+/// 单样本平方损失对 w 的解析梯度：2*(pred - target)*[1, x...]。 | EN: Analytic gradient of single-sample squared loss w.r.t. w: 2*(pred - target)*[1, x...].
 pub fn linear_mse_grad(w: &[f64], x: &[f64], target: f64) -> [f64] {
     let err: f64 = linear_predict(w, x) - target;
     let coef: f64 = 2.0 * err;
@@ -83,7 +83,7 @@ pub fn linear_mse_grad(w: &[f64], x: &[f64], target: f64) -> [f64] {
     return g;
 }
 
-/// 数值梯度（中心差分）：(L(w+eps*e_j) - L(w-eps*e_j)) / (2*eps)。
+/// 数值梯度（中心差分）：(L(w+eps*e_j) - L(w-eps*e_j)) / (2*eps)。 | EN: Numerical gradient (central difference): (L(w+eps*e_j) - L(w-eps*e_j)) / (2*eps).
 pub fn linear_mse_grad_numeric(w: &[f64], x: &[f64], target: f64, eps: f64) -> [f64] {
     let k: i64 = w.len();
     let mut g: [f64] = empty_f64();
@@ -101,7 +101,7 @@ pub fn linear_mse_grad_numeric(w: &[f64], x: &[f64], target: f64, eps: f64) -> [
     return g;
 }
 
-/// 两个等长数组的最大绝对差。
+/// 两个等长数组的最大绝对差。 | EN: Maximum absolute difference between two equal-length arrays.
 pub fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
     if a.len() != b.len() {
         __panic("grad::max_abs_diff：长度不一致");
@@ -121,7 +121,7 @@ pub fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
     return m;
 }
 
-/// SGD 更新：w_new[i] = w[i] - lr * grad[i]。
+/// SGD 更新：w_new[i] = w[i] - lr * grad[i]。 | EN: SGD update: w_new[i] = w[i] - lr * grad[i].
 pub fn sgd_step(w: &[f64], grad: &[f64], lr: f64) -> [f64] {
     if w.len() != grad.len() {
         __panic("grad::sgd_step：权重与梯度长度不一致");
@@ -135,8 +135,8 @@ pub fn sgd_step(w: &[f64], grad: &[f64], lr: f64) -> [f64] {
     return out;
 }
 
-/// 单特征线性回归（模型 y ≈ w[0] + w[1]*x）批量梯度下降。
-/// 返回 [bias, weight]；损失为所有样本平方误差均值。
+/// 单特征线性回归（模型 y ≈ w[0] + w[1]*x）批量梯度下降。 | EN: Single-feature linear regression (model y ~ w[0] + w[1]*x) with batch gradient descent.
+/// 返回 [bias, weight]；损失为所有样本平方误差均值。 | EN: Returns [bias, weight]; loss is mean squared error over all samples.
 pub fn train_linear(x: &[f64], y: &[f64], lr: f64, steps: i64) -> [f64] {
     let n: i64 = x.len();
     if n != y.len() || n == 0 {
@@ -165,7 +165,7 @@ pub fn train_linear(x: &[f64], y: &[f64], lr: f64, steps: i64) -> [f64] {
     return w;
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn grad_self_check() -> bool {
     return base::abs_i64(-2) == 2;
 }

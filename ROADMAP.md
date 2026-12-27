@@ -1,19 +1,21 @@
-# 路线图
+> English | [中文](ROADMAP.zh.md)
 
-## M1（已完成）：最小可用编译器
-词法/语法/类型/所有权、LIR、字节码、VM、AArch64 Mach-O 后端、CLI 与测试框架。
+# Roadmap
 
-## M2（已完成）：原生后端与语言增量
-x86-64 ELF64 后端、统一对象层、LIR 优化器、`const`、`enum/match`、`&mut`、`impl`、分支敏感移动、官方库与目标注册表。
+## M1 (done): Minimal usable native compiler
+Lexer/parser/types/ownership, LIR, AMD64/AArch64 native backends, CLI, and test framework.
 
-## M3（进行中）：自举
-- [x] li 词法器/语法/发射器与种子逐字节差分
-- [x] 多模块包模式、f64/数组下标/内建原语等发射面补齐
-- [ ] stage1 由 li 前端产出并通过前端测试集
-- [ ] stage2/stage3 自举产物哈希一致（`scripts/selfhost_check.py`）
-- [ ] 自举测试纳入 CI，形成版本兼容矩阵
+## M2 (done): Native backend and language increments
+x86-64 ELF64 backend, unified object layer, LIR optimizer, `const`, `enum/match`, `&mut`, `impl`, branch-sensitive moves, official libraries, target registry, full native runtime and a fully native end-to-end pipeline.
 
-## M4（规划）：多目标与生态
-- 原生后端覆盖聚合/f64/结构体；更多已登记目标
-- 包管理、标准库文档站点、泛型/trait/闭包/带负载 enum
-- 形式化字节码验证与可复现构建、SBOM、签名发布
+## M3 (in progress): Self-hosting
+- [x] li lexer/parser/LASM emitter differential against the seed
+- [x] Multi-module package mode, f64/array indexing/built-in primitive emitter coverage
+- [x] Native x86-64 ELF stage1 built from `compiler/li-front` and passing lexer differential samples
+- [ ] Native x86-64 code emitter in li-front so stage1 can emit stage2
+- [ ] stage2/stage3 native self-host artifacts hash-identical (`scripts/selfhost_check.py`)
+
+## M4 (planned): Multi-target and ecosystem
+- Native backends for aggregates/f64/structs on more registered targets
+- Package manager, standard-library docs site (bilingual), generics/traits/closures/payload enums
+- Reproducible builds, SBOM, signed releases

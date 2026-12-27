@@ -1,32 +1,32 @@
 // =====================================================================
-// li 官方库 · io/console（控制台库）
-// 职责：对编译器内建 __print/__println 系列原语做统一封装与格式化，
-//       提供 println/print/println_i64/println_f64/println_bool/print_sep 等。
-// 说明：内建打印原语对 str 参数按借用处理（不移动实参），本库零 unsafe。
+// li 官方库 · io/console（控制台库） | EN: li official library · io/console (console library)
+// 职责：对编译器内建 __print/__println 系列原语做统一封装与格式化， | EN: Responsibility: unified wrappers and formatting over compiler built-ins __print/__println,
+//       提供 println/print/println_i64/println_f64/println_bool/print_sep 等。 | EN: Provides println/print/println_i64/println_f64/println_bool/print_sep, etc.
+// 说明：内建打印原语对 str 参数按借用处理（不移动实参），本库零 unsafe。 | EN: Note: built-in print primitives borrow str arguments (do not move them); this library has zero unsafe.
 // =====================================================================
 use core::base;
 
-/// 打印字符串（不换行）。
+/// 打印字符串（不换行）。 | EN: Print string without newline.
 pub fn print(s: str) {
     __print(s);
 }
 
-/// 打印字符串并换行。
+/// 打印字符串并换行。 | EN: Print string and newline.
 pub fn println(s: str) {
     __println(s);
 }
 
-/// 打印 i64 并换行。
+/// 打印 i64 并换行。 | EN: Print i64 and newline.
 pub fn println_i64(v: i64) {
     __println_i64(v);
 }
 
-/// 打印 f64（规范格式：整数值带 `.0`）并换行。
+/// 打印 f64（规范格式：整数值带 `.0`）并换行。 | EN: Print f64 (canonical format: integer values include `.0`) and newline.
 pub fn println_f64(v: f64) {
     __println_f64(v);
 }
 
-/// 打印布尔值（true/false）并换行。
+/// 打印布尔值（true/false）并换行。 | EN: Print bool (true/false) and newline.
 pub fn println_bool(b: bool) {
     if b {
         __println("true");
@@ -35,17 +35,17 @@ pub fn println_bool(b: bool) {
     }
 }
 
-/// 打印 `key = value` 形式的一行。
+/// 打印 `key = value` 形式的一行。 | EN: Print a line of form `key = value`.
 pub fn println_kv(key: str, value: str) {
     __println(key + " = " + value);
 }
 
-/// 打印 `key = i64` 形式的一行。
+/// 打印 `key = i64` 形式的一行。 | EN: Print a line of form `key = i64`.
 pub fn println_kv_i64(key: str, value: i64) {
     __println(key + " = " + __str_from_i64(value));
 }
 
-/// 以分隔符 sep 连接 i64 数组并换行打印（空数组只打印换行）。
+/// 以分隔符 sep 连接 i64 数组并换行打印（空数组只打印换行）。 | EN: Join i64 array with separator sep and print with newline (empty array prints newline only).
 pub fn println_i64_array(a: &[i64], sep: str) {
     let mut i: i64 = 0;
     while i < a.len() {
@@ -58,7 +58,7 @@ pub fn println_i64_array(a: &[i64], sep: str) {
     __println("");
 }
 
-/// 生成重复字符的标题条，例如 banner("=", 10) -> "=========="。
+/// 生成重复字符的标题条，例如 banner("=", 10) -> "=========="。 | EN: Generate a repeated-character banner, e.g. banner("=", 10) -> "==========".
 pub fn banner(ch: str, width: i64) -> str {
     if width <= 0 {
         return "";
@@ -72,7 +72,7 @@ pub fn banner(ch: str, width: i64) -> str {
     return out;
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn console_self_check() -> bool {
     return base::max_i64(2, 3) == 3;
 }

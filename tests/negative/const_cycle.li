@@ -1,4 +1,4 @@
-// 负例：常量循环依赖必须在编译期报错（M2 const）
+// 负例：常量循环依赖必须在编译期报错（M2 const） | EN: Negative: circular const dependency must error at compile time (M2 const)
 const A: i64 = B + 1;
 const B: i64 = A + 1;
 

@@ -1,4 +1,4 @@
-// 负例：共享借用存活期间移动原变量
+// 负例：共享借用存活期间移动原变量 | EN: Negative: move original variable while shared borrow is live
 fn main() {
     let s: str = "borrowed";
     let r = &s;

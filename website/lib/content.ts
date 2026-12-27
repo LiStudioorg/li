@@ -186,7 +186,7 @@ export const content: Record<Lang, Copy> = {
       homeLabel: "li home",
     },
     hero: {
-      badge: "v0.3.0-dev · Native rewrite in progress",
+      badge: "v0.3.0-dev · Pure-native pipeline",
       titleTop: "A systems language",
       titleAccent: "built from first principles.",
       description:
@@ -218,7 +218,7 @@ export const content: Record<Lang, Copy> = {
     stats: [
       { value: "0", label: "external compiler dependencies" },
       { value: "2", label: "native object formats" },
-      { value: "78", label: "registered targets" },
+      { value: "80", label: "registered targets" },
       { value: "1", label: "language, all the way down" },
     ],
     pipeline: {
@@ -235,7 +235,7 @@ export const content: Record<Lang, Copy> = {
         { name: "Codegen", detail: "x86-64 / AArch64" },
         { name: "Linker", detail: "ELF64 / Mach-O" },
       ],
-      note: "Target architecture: 100% native binaries, end to end — no bytecode interpreter in the final pipeline.",
+      note: "Pure-native compilation from source to ELF64/Mach-O executable, with in-house codegen, object writers and linkers.",
     },
     features: {
       eyebrow: "WHY LI",
@@ -261,7 +261,7 @@ export const content: Record<Lang, Copy> = {
         {
           index: "04",
           title: "Written in li",
-          body: "A self-hosting frontend in compiler/li-front and a bootstrap chain that can rebuild the compiler from source.",
+          body: "A frontend written in li at compiler/li-front, with a native stage1 ELF archive and seed-driven lexer differentials. Full native stage2 is next.",
         },
         {
           index: "05",
@@ -347,17 +347,17 @@ export const content: Record<Lang, Copy> = {
           points: [
             "Structs, arrays, enums, match and impl methods",
             "&mut local exclusive borrows and const items",
-            "Self-hosting li frontend, multi-module package mode",
+            "li frontend, multi-module package mode and native x86-64 runtime",
           ],
         },
         {
           phase: "M3",
-          title: "Full native rewrite",
+          title: "Native completion & self-hosting",
           status: "In progress",
           state: "active",
           points: [
-            "Complete x86-64 native coverage: scalars, strings, arrays, structs",
-            "Native stage1 → stage2 bootstrap with reproducible hashes",
+            "x86-64 native coverage complete: scalars, strings, arrays, structs, fs/time/TCP",
+            "Native stage1 ELF archived; stage2/stage3 bootstrap pending native ELF emitter",
             "SSA IR, register allocation, content-hash check cache",
             "Performance gates: check ≤ 5s, compile ≤ 5s, beat C -O3 / Rust baselines",
           ],
@@ -432,7 +432,7 @@ bash scripts/run_all_tests.sh`,
       homeLabel: "li 首页",
     },
     hero: {
-      badge: "v0.3.0-dev · 全原生重写进行中",
+      badge: "v0.3.0-dev · 纯原生编译链",
       titleTop: "一门从第一性原理",
       titleAccent: "写起的系统语言。",
       description:
@@ -464,7 +464,7 @@ bash scripts/run_all_tests.sh`,
     stats: [
       { value: "0", label: "第三方编译器依赖" },
       { value: "2", label: "原生对象格式" },
-      { value: "78", label: "已登记目标" },
+      { value: "80", label: "已登记目标" },
       { value: "1", label: "门语言，每一层自研" },
     ],
     pipeline: {
@@ -481,7 +481,7 @@ bash scripts/run_all_tests.sh`,
         { name: "代码生成", detail: "x86-64 / AArch64" },
         { name: "链接器", detail: "ELF64 / Mach-O" },
       ],
-      note: "目标架构：端到端 100% 原生二进制，最终编译链中不保留字节码解释器。",
+      note: "从源码到 ELF64/Mach-O 可执行文件全程原生：自研代码生成、对象写出器与链接器。",
     },
     features: {
       eyebrow: "为什么是 li",
@@ -507,7 +507,7 @@ bash scripts/run_all_tests.sh`,
         {
           index: "04",
           title: "用 li 写 li",
-          body: "compiler/li-front 是 li 语言编写的自举前端，配合自举链可以从源码重新构建编译器。",
+          body: "compiler/li-front 是用 li 编写的前端，已归档原生 stage1 ELF 并通过词法差分；完整原生 stage2 是下一步。",
         },
         {
           index: "05",
@@ -593,17 +593,17 @@ bash scripts/run_all_tests.sh`,
           points: [
             "结构体、数组、枚举、match 与 impl 方法",
             "&mut 局部独占借用与 const 常量项",
-            "li 自举前端与多模块包模式",
+            "li 前端、多模块包模式与 x86-64 原生运行时",
           ],
         },
         {
           phase: "M3",
-          title: "全原生重写",
+          title: "原生完善与自举",
           status: "进行中",
           state: "active",
           points: [
-            "补齐 x86-64 原生覆盖：标量、字符串、数组、结构体",
-            "原生 stage1 → stage2 自举并保持可复现哈希",
+            "x86-64 原生覆盖完成：标量、字符串、数组、结构体、文件/时间/TCP",
+            "原生 stage1 ELF 已归档；stage2/stage3 待补原生 ELF 发射器",
             "SSA IR、寄存器分配、内容哈希检查缓存",
             "性能门禁：检查 ≤ 5 秒、编译 ≤ 5 秒、运行超过 C -O3 / Rust 基线",
           ],

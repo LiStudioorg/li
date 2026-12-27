@@ -1,49 +1,49 @@
 // =====================================================================
-// li 官方库 · test/unit（单元测试支撑库）
-// 职责：统一测试用例的开始/结束打点与断言入口；所有测试通过 `li test` 驱动：
-//   编译每个测试文件 → 链接字节码镜像 → 启动独立 `li vm` 子进程 → 统计“通过”行。
-// 说明：本库零 unsafe；断言失败经 __panic 以退出码 101 终止当前镜像子进程。
+// li 官方库 · test/unit（单元测试支撑库） | EN: li official library · test/unit (unit-test support library)
+// 职责：统一测试用例的开始/结束打点与断言入口；所有测试通过 `li test` 驱动： | EN: Responsibility: unified test begin/end markers and assertion entry points; all tests run through `li test`:
+//   编译每个测试文件 → 链接原生可执行文件 → 启动独立子进程 → 统计“通过”行。 | EN: compile each test file -> link native executable -> launch a separate process -> count passed lines.
+// 说明：本库零 unsafe；断言失败经 __panic 以退出码 101 终止当前镜像子进程。 | EN: Note: zero unsafe; failed assertions terminate the process via __panic with exit code 101.
 // =====================================================================
 use core::base;
 
-/// 测试框架版本标识。
+/// 测试框架版本标识。 | EN: Test framework version identifier.
 pub fn framework_version() -> str {
     return "li-test/1.0";
 }
 
-/// 开始一个测试用例（输出 `[测试] <name> ... ` 前缀）。
+/// 开始一个测试用例（输出 `[测试] <name> ... ` 前缀）。 | EN: Begin a test case (prints `[测试] <name> ... ` prefix).
 pub fn begin(name: str) {
     __test_begin(name);
 }
 
-/// 结束一个测试用例（输出 `通过`）。
+/// 结束一个测试用例（输出 `通过`）。 | EN: End a test case (prints `通过`).
 pub fn end() {
     __test_end();
 }
 
-/// 条件断言。
+/// 条件断言。 | EN: Conditional assertion.
 pub fn check(cond: bool, msg: str) {
     __check_impl(cond, msg);
 }
 
-/// 内部：统一失败消息前缀。
+/// 内部：统一失败消息前缀。 | EN: Internal: unified failure message prefix.
 fn __check_impl(cond: bool, msg: str) {
     if !cond {
         __panic("用例断言失败：" + msg);
     }
 }
 
-/// i64 相等断言。
+/// i64 相等断言。 | EN: i64 equality assertion.
 pub fn check_eq_i64(actual: i64, expected: i64, msg: str) {
     base::assert_eq_i64(actual, expected, msg);
 }
 
-/// 字符串相等断言。
+/// 字符串相等断言。 | EN: String equality assertion.
 pub fn check_eq_str(actual: str, expected: str, msg: str) {
     base::assert_eq_str(actual, expected, msg);
 }
 
-/// 浮点近似断言。
+/// 浮点近似断言。 | EN: Approximate floating-point assertion.
 pub fn check_near(actual: f64, expected: f64, eps: f64, msg: str) {
     base::assert_near_f64(actual, expected, eps, msg);
 }

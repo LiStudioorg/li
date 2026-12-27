@@ -1,24 +1,19 @@
 // =====================================================================
-// li 官方库 · platform/target（目标查询库）
-// 职责：查询当前编译目标的 os/arch 名称，并对目标名进行规范化。
-// 条件编译：使用 #[cfg(target_os = "...")] / #[cfg(target_arch = "...")] 为每个
-//   目标注册专属实现（M1 注册了 bytecode / darwin / linux / windows 的 os 变体，
-//   bytecode / aarch64 / x86_64 / riscv64 / loongarch64 等 arch 变体）。
-// 说明：纯查询，零 unsafe。
+// li 官方库 · platform/target（目标查询库） | EN: li official library · platform/target (target query library)
+// 职责：查询当前编译目标的 os/arch 名称，并对目标名进行规范化。 | EN: Responsibility: query os/arch names of the current compile target and normalize target names.
+// 条件编译：使用 #[cfg(target_os = "...")] / #[cfg(target_arch = "...")] 为每个 | EN: Conditional compilation: use #[cfg(target_os = "...")] / #[cfg(target_arch = "...")] for each
+//   目标注册专属实现（darwin / linux / windows 的 os 变体， | EN: Target-specific implementations (darwin / linux / windows os variants,
+//   aarch64 / x86_64 / riscv64 等 arch 变体）。 | EN: arch variants such as aarch64 / x86_64 / riscv64).
+// 说明：纯查询，零 unsafe。 | EN: Note: pure queries, zero unsafe.
 // =====================================================================
 use core::base;
 
-/// 当前镜像/编译目标 ID（来自内建 __target()，字节码镜像为 "bytecode"）。
+/// 当前编译目标 ID（来自内建 __target()，例如 "x86_64-unknown-linux-gnu"）。 | EN: Current compile target ID (from built-in __target(), e.g. "x86_64-unknown-linux-gnu").
 pub fn target_id() -> str {
     return __target();
 }
 
-/// 当前目标的操作系统名（由 #[cfg(target_os)] 条件编译选择）。
-#[cfg(target_os = "bytecode")]
-pub fn os_name() -> str {
-    return "bytecode-vm";
-}
-
+/// 当前目标的操作系统名（由 #[cfg(target_os)] 条件编译选择）。 | EN: OS name of the current target (selected by #[cfg(target_os)]).
 #[cfg(target_os = "darwin")]
 pub fn os_name() -> str {
     return "macos";
@@ -34,12 +29,7 @@ pub fn os_name() -> str {
     return "windows";
 }
 
-/// 当前目标的 CPU 架构名（由 #[cfg(target_arch)] 条件编译选择）。
-#[cfg(target_arch = "bytecode")]
-pub fn arch_name() -> str {
-    return "bytecode";
-}
-
+/// 当前目标的 CPU 架构名（由 #[cfg(target_arch)] 条件编译选择）。 | EN: CPU architecture name of the current target (selected by #[cfg(target_arch)]).
 #[cfg(target_arch = "aarch64")]
 pub fn arch_name() -> str {
     return "aarch64";
@@ -55,17 +45,17 @@ pub fn arch_name() -> str {
     return "riscv64";
 }
 
-/// 当前是否为字节码 VM 目标。
-pub fn is_vm_target() -> bool {
-    return __target() == "bytecode";
-}
-
-/// 当前是否具备原生代码后端。
+/// 当前是否具备原生代码后端。 | EN: Whether the current target has a native code backend.
 pub fn supports_native_backend() -> bool {
-    return __target() == "aarch64-apple-darwin";
+    let t: str = __target();
+    let is_apple: bool = t.clone() == "aarch64-apple-darwin";
+    if is_apple {
+        return true;
+    }
+    return t == "x86_64-unknown-linux-gnu";
 }
 
-/// 把常见别名规范为统一 OS 名（未知返回 "unknown"）。
+/// 把常见别名规范为统一 OS 名（未知返回 "unknown"）。 | EN: Normalize common OS aliases to a unified OS name ("unknown" if unrecognized).
 pub fn normalize_os_name(os: str) -> str {
     let is_mac: bool = os.clone() == "macos" || os.clone() == "darwin" || os.clone() == "osx";
     if is_mac {
@@ -79,14 +69,10 @@ pub fn normalize_os_name(os: str) -> str {
     if is_win {
         return "windows";
     }
-    let is_vm: bool = os.clone() == "bytecode" || os == "vm";
-    if is_vm {
-        return "bytecode";
-    }
     return "unknown";
 }
 
-/// 把常见架构别名规范为统一架构名（未知返回 "unknown"）。
+/// 把常见架构别名规范为统一架构名（未知返回 "unknown"）。 | EN: Normalize common architecture aliases to a unified arch name ("unknown" if unrecognized).
 pub fn normalize_arch_name(arch: str) -> str {
     let is_arm64: bool = arch.clone() == "arm64" || arch.clone() == "aarch64" || arch.clone() == "arm64e";
     if is_arm64 {
@@ -100,14 +86,10 @@ pub fn normalize_arch_name(arch: str) -> str {
     if is_rv {
         return "riscv64";
     }
-    let is_vm: bool = arch.clone() == "bytecode" || arch == "vm";
-    if is_vm {
-        return "bytecode";
-    }
     return "unknown";
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn target_self_check() -> bool {
     return base::min_i64(3, 4) == 3;
 }

@@ -1,4 +1,4 @@
-// 端到端：文件系统读写（在 build/.e2e_fs.txt 上写入并读回校验）
+// 端到端：文件系统读写（在 build/.e2e_fs.txt 上写入并读回校验） | EN: End-to-end: filesystem read/write (write and read back on build/.e2e_fs.txt)
 use sys::fs;
 use sys::process;
 

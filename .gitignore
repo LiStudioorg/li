@@ -2,7 +2,6 @@
 /compiler/bootstrap/target/
 /build/
 /.li-cache/
-*.libc
 *.o
 *.macho
 *.x86

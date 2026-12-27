@@ -1,4 +1,4 @@
-// M2 语言增量测试：`const` 常量项（编译期求值、互相引用、参与表达式、类型标注检查已由负例覆盖）
+// M2 语言增量测试：`const` 常量项（编译期求值、互相引用、参与表达式、类型标注检查已由负例覆盖） | EN: M2 language increment test: `const` items (compile-time evaluation, mutual references, expression use; type annotation checks covered by negatives)
 use core::base;
 
 const BASE: i64 = 10;
@@ -51,7 +51,7 @@ fn t_const_in_control_and_calls() {
     }
     base::assert_eq_i64(s, 10, "0..LIMIT 求和");
     base::assert_eq_i64(scaled(3), 55, "函数体使用常量");
-    // 常量可在每次使用时重复装载（字符串常量可多次使用）
+    // 常量可在每次使用时重复装载（字符串常量可多次使用） | EN: constants can be loaded repeatedly on each use (string constants reusable)
     base::assert_eq_str(GREET.clone(), "li-lang", "字符串常量第二次使用");
     __test_end();
 }

@@ -1,2 +1,2 @@
-// 无结尾换行的文件
+// 无结尾换行的文件 | EN: file without trailing newline
 fn tail() { let a = 1; }

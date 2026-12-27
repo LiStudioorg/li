@@ -1,14 +1,14 @@
-//! 自研 ELF64 链接器与结构校验器（目标 `x86_64-unknown-linux-gnu`）—— M2 施工段
+//! 自研 ELF64 链接器与结构校验器（目标 `x86_64-unknown-linux-gnu`）—— M2 施工段 | EN: In-house ELF64 linker and structural validator (target `x86_64-unknown-linux-gnu`) — M2 milestone
 //!
-//! 职责：
-//!   1. 解析 x86-64 ELF64 可重定位对象（ET_REL）：.text / .rodata / .symtab / .strtab / .rela.*；
-//!   2. 合并多个对象的同名节、解析全局符号（重复定义/未定义符号给出明确中文错误）；
-//!   3. 应用 x86-64 重定位：R_X86_64_64、R_X86_64_PC32、R_X86_64_PLT32、R_X86_64_32、R_X86_64_32S；
-//!   4. 生成静态 ELF64 可执行文件（ET_EXEC，无动态链接、无解释器）：
-//!        - 第一段 PT_LOAD（R|X）覆盖 ELF 头 + 程序头 + .text（基址 0x400000，.text 起始虚拟地址 0x400100）
-//!        - 第二段 PT_LOAD（R）映射 .rodata（按页对齐，不与代码段共享写权限）
-//!        - PT_GNU_STACK（RW，明确标记不可执行栈，满足 NX）
-//!   5. `validate_elf_executable`：独立结构校验（程序入口必须落在可执行段内、段偏移与虚拟地址页同余等）。
+//! 职责： | EN: Responsibilities:
+//!   1. 解析 x86-64 ELF64 可重定位对象（ET_REL）：.text / .rodata / .symtab / .strtab / .rela.*； | EN: 1. Parse x86-64 ELF64 relocatable objects (ET_REL): .text / .rodata / .symtab / .strtab / .rela.*;
+//!   2. 合并多个对象的同名节、解析全局符号（重复定义/未定义符号给出明确中文错误）； | EN: 2. Merge same-named sections from multiple objects and resolve global symbols (clear Chinese errors for duplicate/undefined symbols);
+//!   3. 应用 x86-64 重定位：R_X86_64_64、R_X86_64_PC32、R_X86_64_PLT32、R_X86_64_32、R_X86_64_32S； | EN: 3. Apply x86-64 relocations: R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32, R_X86_64_32, R_X86_64_32S;
+//!   4. 生成静态 ELF64 可执行文件（ET_EXEC，无动态链接、无解释器）： | EN: 4. Emit a static ELF64 executable (ET_EXEC, no dynamic linking, no interpreter):
+//!        - 第一段 PT_LOAD（R|X）覆盖 ELF 头 + 程序头 + .text（基址 0x400000，.text 起始虚拟地址 0x400100） | EN: - First PT_LOAD (R|X) covers ELF header + program headers + .text (base 0x400000, .text starts at 0x400100)
+//!        - 第二段 PT_LOAD（R）映射 .rodata（按页对齐，不与代码段共享写权限） | EN: - Second PT_LOAD (R) maps .rodata (page-aligned, does not share write permission with code)
+//!        - PT_GNU_STACK（RW，明确标记不可执行栈，满足 NX） | EN: - PT_GNU_STACK (RW, explicitly marks non-executable stack for NX)
+//!   5. `validate_elf_executable`：独立结构校验（程序入口必须落在可执行段内、段偏移与虚拟地址页同余等）。 | EN: 5. `validate_elf_executable`: independent structural validation (entry point inside an executable segment, section offsets congruent to virtual addresses modulo page size, etc.).
 
 use crate::x86_64::{R_X86_64_32, R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, R_X86_64_PLT32};
 
@@ -60,7 +60,7 @@ fn cstr_at(bytes: &[u8], base: usize, table_len: usize, off: usize) -> String {
     String::from_utf8_lossy(&bytes[base + off..end]).to_string()
 }
 
-#[allow(dead_code)] // 字段完整保留用于结构校验与诊断
+#[allow(dead_code)] // 字段完整保留用于结构校验与诊断 | EN: Keep full field information for structural validation and diagnostics
 #[derive(Debug, Clone)]
 struct Sec {
     name: String,
@@ -74,7 +74,7 @@ struct Sec {
     addr: u64,
 }
 
-#[allow(dead_code)] // 字段完整保留用于符号诊断
+#[allow(dead_code)] // 字段完整保留用于符号诊断 | EN: Keep full field information for symbol diagnostics
 #[derive(Debug, Clone)]
 struct Sym {
     name: String,
@@ -93,7 +93,7 @@ struct Rela {
     addend: i64,
 }
 
-#[allow(dead_code)] // 保留完整解析结果供链接器与诊断使用
+#[allow(dead_code)] // 保留完整解析结果供链接器与诊断使用 | EN: keep the full parse result for the linker and diagnostics
 #[derive(Debug, Clone)]
 struct ParsedObj {
     sections: Vec<Sec>,
@@ -102,9 +102,9 @@ struct ParsedObj {
     rodata: Vec<u8>,
     text_idx: usize,
     ro_idx: usize,
-    /// 针对 .text 的重定位
+    /// 针对 .text 的重定位 | EN: Relocations targeting .text
     rel_text: Vec<Rela>,
-    /// 针对 .rodata 的重定位
+    /// 针对 .rodata 的重定位 | EN: Relocations targeting .rodata
     rel_ro: Vec<Rela>,
 }
 
@@ -134,7 +134,7 @@ fn parse_object(bytes: &[u8]) -> Result<ParsedObj, String> {
     if shoff.checked_add(shnum * 64).map_or(true, |end| end > bytes.len()) {
         return Err(format!("{}：节头表越界", e));
     }
-    // 先读取节头（名字需借助 .shstrtab，稍后回填）
+    // 先读取节头（名字需借助 .shstrtab，稍后回填） | EN: read section headers first (names need .shstrtab; backfill later)
     let mut raw_secs: Vec<(u32, u32, u64, u64, usize, usize, u32, u32, u64, u64)> = Vec::new();
     for i in 0..shnum {
         let b = shoff + i * 64;
@@ -175,7 +175,7 @@ fn parse_object(bytes: &[u8]) -> Result<ParsedObj, String> {
         .ok_or_else(|| format!("{}：缺少 .rodata 节", e))?;
     let text = bytes[sections[text_idx].offset..sections[text_idx].offset + sections[text_idx].size].to_vec();
     let rodata = bytes[sections[ro_idx].offset..sections[ro_idx].offset + sections[ro_idx].size].to_vec();
-    // 符号表
+    // 符号表 | EN: Symbol table
     let symtab_idx = sections
         .iter()
         .position(|s| s.sh_type == 2)
@@ -207,7 +207,7 @@ fn parse_object(bytes: &[u8]) -> Result<ParsedObj, String> {
             size,
         });
     }
-    // 重定位节（SHT_RELA = 4），sh_info 指向目标节
+    // 重定位节（SHT_RELA = 4），sh_info 指向目标节 | EN: Relocation section (SHT_RELA = 4), sh_info points to target section
     let mut rel_text = Vec::new();
     let mut rel_ro = Vec::new();
     for s in &sections {
@@ -245,8 +245,8 @@ fn parse_object(bytes: &[u8]) -> Result<ParsedObj, String> {
     Ok(ParsedObj { sections, symbols, text, rodata, text_idx, ro_idx, rel_text, rel_ro })
 }
 
-/// 把单个或多个 ELF64 可重定位对象链接为静态可执行文件。
-/// `entry_sym`：入口符号名（本项目为 `__li_entry`）。
+/// 把单个或多个 ELF64 可重定位对象链接为静态可执行文件。 | EN: Link one or more ELF64 relocatable objects into a static executable.
+/// `entry_sym`：入口符号名（本项目为 `__li_entry`）。 | EN: `entry_sym`: entry symbol name (this project uses `__li_entry`).
 pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, String> {
     let le = "ELF 链接错误";
     if objs.is_empty() {
@@ -256,7 +256,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
     for (i, o) in objs.iter().enumerate() {
         parsed.push(parse_object(o).map_err(|e| format!("{}（第 {} 个对象）：{}", le, i + 1, e))?);
     }
-    // 合并节：对象之间按 16 字节对齐
+    // 合并节：对象之间按 16 字节对齐 | EN: Merge sections: 16-byte alignment between objects
     let align16 = |x: usize| (x + 15) & !15usize;
     let mut text_offs = Vec::new();
     let mut ro_offs = Vec::new();
@@ -277,10 +277,10 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
         text[text_offs[i]..text_offs[i] + p.text.len()].copy_from_slice(&p.text);
         rodata[ro_offs[i]..ro_offs[i] + p.rodata.len()].copy_from_slice(&p.rodata);
     }
-    // 文件布局（先计算 .rodata 文件偏移，以得到其虚拟地址）
+    // 文件布局（先计算 .rodata 文件偏移，以得到其虚拟地址） | EN: File layout (compute .rodata file offset first to derive its virtual address)
     let ro_file = ((TEXT_FILE_OFF + text_total as u64 + PAGE - 1) / PAGE * PAGE).max(PAGE);
     let ro_vaddr = VADDR_BASE + ro_file;
-    // 收集全局符号定义：名字 → (对象, 节, 节内偏移)
+    // 收集全局符号定义：名字 → (对象, 节, 节内偏移) | EN: Collect global symbol definitions: name -> (object, section, offset in section)
     let mut globals: std::collections::HashMap<String, (usize, usize, u64)> = std::collections::HashMap::new();
     for (oi, p) in parsed.iter().enumerate() {
         for s in &p.symbols {
@@ -288,7 +288,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
                 continue;
             }
             if s.bind != 1 && s.bind != 2 {
-                continue; // 仅全局/弱绑定参与链接解析
+                continue; // 仅全局/弱绑定参与链接解析 | EN: Only global/weak bindings participate in link resolution
             }
             if let Some(prev) = globals.get(&s.name) {
                 if prev.0 == oi && prev.2 == s.value && prev.1 == s.shndx as usize {
@@ -308,7 +308,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
             globals.insert(s.name.clone(), (oi, s.shndx as usize, s.value));
         }
     }
-    // 符号最终虚拟地址
+    // 符号最终虚拟地址 | EN: Final virtual address of a symbol
     let sym_addr = |oi: usize, si: usize| -> Result<u64, String> {
         let p = &parsed[oi];
         let s = p
@@ -326,7 +326,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
         }
         Ok(section_vaddr(oi, s.shndx as usize, s.value, &parsed, &text_offs, &ro_offs, ro_vaddr))
     };
-    // 应用重定位
+    // 应用重定位 | EN: Apply relocations
     let apply = |section_is_text: bool, oi: usize, list: &[Rela], text: &mut Vec<u8>, rodata: &mut Vec<u8>| -> Result<(), String> {
         let p = &parsed[oi];
         let base_off = if section_is_text { text_offs[oi] } else { ro_offs[oi] };
@@ -393,7 +393,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
         let rel_ro = parsed[oi].rel_ro.clone();
         apply(false, oi, &rel_ro, &mut text, &mut rodata)?;
     }
-    // 入口
+    // 入口 | EN: entry point
     let (e_oi, e_sec, e_val) = globals
         .get(entry_sym)
         .ok_or_else(|| format!("{}：找不到入口符号 `{}`", le, entry_sym))?;
@@ -401,13 +401,13 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
         return Err(format!("{}：入口符号 `{}` 不在 .text 节", le, entry_sym));
     }
     let entry_addr = TEXT_VADDR + text_offs[*e_oi] as u64 + *e_val;
-    // ---- 写出 ELF64 可执行文件 ----
+    // ---- 写出 ELF64 可执行文件 ---- | EN: emit ELF64 executable
     let text_seg_file_size = TEXT_FILE_OFF + text_total as u64;
     let file_len = ro_file + rodata.len() as u64;
     let use_ro_seg = !rodata.is_empty();
     let phnum: u16 = if use_ro_seg { 3 } else { 2 };
     let mut out: Vec<u8> = Vec::with_capacity(file_len as usize);
-    // ELF 头
+    // ELF 头 | EN: ELF header
     out.extend_from_slice(&[0x7F, b'E', b'L', b'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     put_u16(&mut out, 2); // ET_EXEC
     put_u16(&mut out, 62); // EM_X86_64
@@ -419,10 +419,10 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
     put_u16(&mut out, 64); // e_ehsize
     put_u16(&mut out, 56); // e_phentsize
     put_u16(&mut out, phnum);
-    put_u16(&mut out, 0); // e_shentsize（无可选节头表）
+    put_u16(&mut out, 0); // e_shentsize（无可选节头表） | EN: e_shentsize (no optional section header table)
     put_u16(&mut out, 0); // e_shnum
     put_u16(&mut out, 0); // e_shstrndx
-    // 程序头 1：代码段 PT_LOAD R|X（覆盖 ELF 头 + 程序头 + .text）
+    // 程序头 1：代码段 PT_LOAD R|X（覆盖 ELF 头 + 程序头 + .text） | EN: Program header 1: code PT_LOAD R|X (covers ELF header + program headers + .text)
     put_u32(&mut out, 1); // PT_LOAD
     put_u32(&mut out, 5); // PF_R | PF_X
     put_u64(&mut out, 0); // p_offset
@@ -432,7 +432,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
     put_u64(&mut out, text_seg_file_size);
     put_u64(&mut out, PAGE);
     if use_ro_seg {
-        // 程序头 2：只读数据段 PT_LOAD R
+        // 程序头 2：只读数据段 PT_LOAD R | EN: Program header 2: read-only data PT_LOAD R
         put_u32(&mut out, 1);
         put_u32(&mut out, 4); // PF_R
         put_u64(&mut out, ro_file);
@@ -442,7 +442,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
         put_u64(&mut out, rodata.len() as u64);
         put_u64(&mut out, PAGE);
     }
-    // 程序头 3：PT_GNU_STACK（RW，不可执行）
+    // 程序头 3：PT_GNU_STACK（RW，不可执行） | EN: Program header 3: PT_GNU_STACK (RW, non-executable)
     put_u32(&mut out, 0x6474_E551);
     put_u32(&mut out, 6); // PF_R | PF_W
     put_u64(&mut out, 0);
@@ -451,7 +451,7 @@ pub fn link_executable(objs: &[Vec<u8>], entry_sym: &str) -> Result<Vec<u8>, Str
     put_u64(&mut out, 0);
     put_u64(&mut out, 0);
     put_u64(&mut out, 16);
-    // 填充到 .text 起点
+    // 填充到 .text 起点 | EN: Padding to the start of .text
     while out.len() < TEXT_FILE_OFF as usize {
         out.push(0);
     }
@@ -480,7 +480,7 @@ fn section_vaddr(
     }
 }
 
-/// 校验静态 ELF64 可执行文件结构完整性；失败返回中文原因。
+/// 校验静态 ELF64 可执行文件结构完整性；失败返回中文原因。 | EN: Validate static ELF64 executable structural integrity; return Chinese reason on failure.
 pub fn validate_elf_executable(bytes: &[u8]) -> Result<(), String> {
     let e = "ELF 结构校验失败";
     if bytes.len() < 64 || &bytes[0..4] != b"\x7FELF" {
@@ -558,7 +558,7 @@ pub fn validate_elf_executable(bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-/// 解析 ELF64 可执行文件头信息（供诊断与集成测试使用）
+/// 解析 ELF64 可执行文件头信息（供诊断与集成测试使用） | EN: Parse ELF64 executable header info (for diagnostics and integration tests)
 #[derive(Debug, Clone)]
 pub struct ElfExeInfo {
     pub entry: u64,

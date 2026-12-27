@@ -1,4 +1,4 @@
-// 关键字、运算符与分隔符全表
+// 关键字、运算符与分隔符全表 | EN: full table of keywords, operators, and delimiters
 fn let_mut_if_else() { let mut x = 1; if x == 1 { x += 2; } else { x -= 1; } }
 pub struct S { a: i64, b: bool }
 enum E { A, B }

@@ -1,4 +1,4 @@
-# li 自举前端包（M3）：li 语言编写的词法器/语法分析器/字节码发射器
+# li 自举前端包（M3）：li 语言编写的词法器/语法分析器/LASM 发射器
 [package]
 name = "li_front"
 kind = "bin"

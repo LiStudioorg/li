@@ -1,2 +1,2 @@
-// 词法负例：未知转义与非法十六进制转义
+// 词法负例：未知转义与非法十六进制转义 | EN: lex negative: unknown escape and invalid hex escape
 "\q" "\xZZ" "\x4"

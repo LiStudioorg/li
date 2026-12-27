@@ -1,25 +1,25 @@
 // =====================================================================
-// li 官方库 · ai/tensor（张量库）
-// 职责：稠密行主序张量 Tensor{shape:[i64], data:[f64]} 及元素级运算、矩阵乘法、转置、归约。
-// 实现：纯 li 代码（无浮点数学内建依赖），零 unsafe。
-// M1 限制：不校验 shape 维度上限；tensor_from 会校验 shape 元素总数与数据长度一致。
+// li 官方库 · ai/tensor（张量库） | EN: li official library · ai/tensor (tensor library)
+// 职责：稠密行主序张量 Tensor{shape:[i64], data:[f64]} 及元素级运算、矩阵乘法、转置、归约。 | EN: Responsibility: row-major dense tensor Tensor{shape:[i64], data:[f64]} with elementwise ops, matmul, transpose, reductions.
+// 实现：纯 li 代码（无浮点数学内建依赖），零 unsafe。 | EN: Implementation: pure li code (no float math built-ins), zero unsafe.
+// M1 限制：不校验 shape 维度上限；tensor_from 会校验 shape 元素总数与数据长度一致。 | EN: M1 limits: does not validate shape dimension bounds; tensor_from checks total shape elements equals data length.
 // =====================================================================
 use core::base;
 
-/// 行主序稠密张量。
+/// 行主序稠密张量。 | EN: Row-major dense tensor.
 pub struct Tensor {
     shape: [i64],
     data: [f64],
 }
 
-/// 空 f64 数组（M1 不能写 `[]`）。
+/// 空 f64 数组（M1 不能写 `[]`）。 | EN: Empty f64 array (M1 cannot write `[]`).
 fn empty_f64() -> [f64] {
     let mut a: [f64] = [0.0];
     a.pop();
     return a;
 }
 
-/// 计算 shape 对应元素总数（各维乘积）；出现负数维或超过 1 亿元素则 panic。
+/// 计算 shape 对应元素总数（各维乘积）；出现负数维或超过 1 亿元素则 panic。 | EN: Compute total elements for shape (product of dimensions); panics on negative dimension or over 100 million elements.
 pub fn numel(shape: &[i64]) -> i64 {
     let mut n: i64 = 1;
     let mut i: i64 = 0;
@@ -37,7 +37,7 @@ pub fn numel(shape: &[i64]) -> i64 {
     return n;
 }
 
-/// 全 0 张量。
+/// 全 0 张量。 | EN: All-zero tensor.
 pub fn tensor_zeros(shape: [i64]) -> Tensor {
     let n: i64 = numel(&shape);
     let mut d: [f64] = empty_f64();
@@ -49,7 +49,7 @@ pub fn tensor_zeros(shape: [i64]) -> Tensor {
     return Tensor { shape: shape, data: d };
 }
 
-/// 全 1 张量。
+/// 全 1 张量。 | EN: All-one tensor.
 pub fn tensor_ones(shape: [i64]) -> Tensor {
     let n: i64 = numel(&shape);
     let mut d: [f64] = empty_f64();
@@ -61,7 +61,7 @@ pub fn tensor_ones(shape: [i64]) -> Tensor {
     return Tensor { shape: shape, data: d };
 }
 
-/// 由数据与形状构造张量；数据长度必须等于 numel(shape)。
+/// 由数据与形状构造张量；数据长度必须等于 numel(shape)。 | EN: Construct a tensor from data and shape; data length must equal numel(shape).
 pub fn tensor_from(data: [f64], shape: [i64]) -> Tensor {
     let n: i64 = numel(&shape);
     if data.len() != n {
@@ -70,27 +70,27 @@ pub fn tensor_from(data: [f64], shape: [i64]) -> Tensor {
     return Tensor { shape: shape, data: data };
 }
 
-/// 张量阶数（shape 长度）。
+/// 张量阶数（shape 长度）。 | EN: Tensor rank (shape length).
 pub fn tensor_rank(t: &Tensor) -> i64 {
     return t.shape.len();
 }
 
-/// 张量元素总数。
+/// 张量元素总数。 | EN: Total tensor element count.
 pub fn tensor_len(t: &Tensor) -> i64 {
     return t.data.len();
 }
 
-/// 复制一份 shape。
+/// 复制一份 shape。 | EN: Copy shape.
 pub fn tensor_shape(t: &Tensor) -> [i64] {
     return t.shape.clone();
 }
 
-/// 复制一份底层数据。
+/// 复制一份底层数据。 | EN: Copy underlying data.
 pub fn tensor_data(t: &Tensor) -> [f64] {
     return t.data.clone();
 }
 
-/// 扁平下标读取。
+/// 扁平下标读取。 | EN: Flat index read.
 pub fn tensor_get(t: &Tensor, idx: i64) -> f64 {
     if idx < 0 || idx >= t.data.len() {
         __panic("tensor::tensor_get：下标越界");
@@ -98,7 +98,7 @@ pub fn tensor_get(t: &Tensor, idx: i64) -> f64 {
     return t.data[idx];
 }
 
-/// 二维下标读取（仅对 rank >= 2 的第 0/1 维布局）。
+/// 二维下标读取（仅对 rank >= 2 的第 0/1 维布局）。 | EN: 2D index read (only for rank >= 2 layout along dims 0/1).
 pub fn tensor_get2(t: &Tensor, r: i64, c: i64) -> f64 {
     if t.shape.len() < 2 {
         __panic("tensor::tensor_get2：需要至少二维张量");
@@ -111,7 +111,7 @@ pub fn tensor_get2(t: &Tensor, r: i64, c: i64) -> f64 {
     return t.data[r * cols + c];
 }
 
-/// 所有元素之和。
+/// 所有元素之和。 | EN: Sum of all elements.
 pub fn tensor_sum(t: &Tensor) -> f64 {
     let mut s: f64 = 0.0;
     let mut i: i64 = 0;
@@ -122,7 +122,7 @@ pub fn tensor_sum(t: &Tensor) -> f64 {
     return s;
 }
 
-/// 所有元素均值（空张量 panic）。
+/// 所有元素均值（空张量 panic）。 | EN: Mean of all elements (panics on empty tensor).
 pub fn tensor_mean(t: &Tensor) -> f64 {
     let n: i64 = t.data.len();
     if n == 0 {
@@ -132,7 +132,7 @@ pub fn tensor_mean(t: &Tensor) -> f64 {
     return tensor_sum(t) / nf;
 }
 
-/// 逐元素相加（要求两者 numel 相同；结果 shape 取 a）。
+/// 逐元素相加（要求两者 numel 相同；结果 shape 取 a）。 | EN: Elementwise addition (requires equal numel; result shape from a).
 pub fn tensor_add(a: &Tensor, b: &Tensor) -> Tensor {
     let n: i64 = a.data.len();
     if n != b.data.len() {
@@ -147,7 +147,7 @@ pub fn tensor_add(a: &Tensor, b: &Tensor) -> Tensor {
     return Tensor { shape: a.shape.clone(), data: d };
 }
 
-/// 逐元素相减（a - b）。
+/// 逐元素相减（a - b）。 | EN: Elementwise subtraction (a - b).
 pub fn tensor_sub(a: &Tensor, b: &Tensor) -> Tensor {
     let n: i64 = a.data.len();
     if n != b.data.len() {
@@ -162,7 +162,7 @@ pub fn tensor_sub(a: &Tensor, b: &Tensor) -> Tensor {
     return Tensor { shape: a.shape.clone(), data: d };
 }
 
-/// 标量乘法。
+/// 标量乘法。 | EN: Scalar multiplication.
 pub fn tensor_scale(t: &Tensor, s: f64) -> Tensor {
     let n: i64 = t.data.len();
     let mut d: [f64] = empty_f64();
@@ -174,7 +174,7 @@ pub fn tensor_scale(t: &Tensor, s: f64) -> Tensor {
     return Tensor { shape: t.shape.clone(), data: d };
 }
 
-/// 一维点积（两扁平数据逐元素乘再求和；要求长度相同）。
+/// 一维点积（两扁平数据逐元素乘再求和；要求长度相同）。 | EN: 1D dot product (multiply elementwise and sum; requires equal lengths).
 pub fn tensor_dot(a: &Tensor, b: &Tensor) -> f64 {
     let n: i64 = a.data.len();
     if n != b.data.len() {
@@ -189,7 +189,7 @@ pub fn tensor_dot(a: &Tensor, b: &Tensor) -> f64 {
     return s;
 }
 
-/// 二维矩阵乘法：a[m,k] × b[k,n] → out[m,n]。
+/// 二维矩阵乘法：a[m,k] × b[k,n] → out[m,n]。 | EN: 2D matrix multiplication: a[m,k] x b[k,n] -> out[m,n].
 pub fn tensor_matmul(a: &Tensor, b: &Tensor) -> Tensor {
     if a.shape.len() != 2 || b.shape.len() != 2 {
         __panic("tensor::tensor_matmul：仅支持二维矩阵");
@@ -220,7 +220,7 @@ pub fn tensor_matmul(a: &Tensor, b: &Tensor) -> Tensor {
     return Tensor { shape: [m, n], data: d };
 }
 
-/// 二维转置：t[m,n] → out[n,m]。
+/// 二维转置：t[m,n] → out[n,m]。 | EN: 2D transpose: t[m,n] -> out[n,m].
 pub fn tensor_transpose2(t: &Tensor) -> Tensor {
     if t.shape.len() != 2 {
         __panic("tensor::tensor_transpose2：仅支持二维矩阵");
@@ -240,7 +240,7 @@ pub fn tensor_transpose2(t: &Tensor) -> Tensor {
     return Tensor { shape: [n, m], data: d };
 }
 
-/// 变形（共享同一份数据副本，仅改变 shape；元素总数必须一致）。
+/// 变形（共享同一份数据副本，仅改变 shape；元素总数必须一致）。 | EN: Reshape (shares a copy of the same data, only changes shape; total elements must match).
 pub fn tensor_reshape(t: &Tensor, shape: [i64]) -> Tensor {
     let n: i64 = numel(&shape);
     if n != t.data.len() {
@@ -249,7 +249,7 @@ pub fn tensor_reshape(t: &Tensor, shape: [i64]) -> Tensor {
     return Tensor { shape: shape, data: t.data.clone() };
 }
 
-/// 扁平最大值的下标（空张量 panic）。
+/// 扁平最大值的下标（空张量 panic）。 | EN: Index of flat maximum (panics on empty tensor).
 pub fn tensor_argmax(t: &Tensor) -> i64 {
     let n: i64 = t.data.len();
     if n == 0 {
@@ -266,7 +266,7 @@ pub fn tensor_argmax(t: &Tensor) -> i64 {
     return best;
 }
 
-/// 两张量是否逐元素在 eps 内接近（要求元素数一致）。
+/// 两张量是否逐元素在 eps 内接近（要求元素数一致）。 | EN: Whether two tensors are elementwise close within eps (same element count required).
 pub fn tensors_close(a: &Tensor, b: &Tensor, eps: f64) -> bool {
     if a.data.len() != b.data.len() {
         return false;
@@ -285,7 +285,7 @@ pub fn tensors_close(a: &Tensor, b: &Tensor, eps: f64) -> bool {
     return true;
 }
 
-/// 让 base 依赖被实际使用：确保基础断言符号可解析（库内自检）。
+/// 让 base 依赖被实际使用：确保基础断言符号可解析（库内自检）。 | EN: Ensure the base dependency is actually used: verify basic assertion symbols resolve (in-library self-check).
 pub fn self_check() -> bool {
     return base::max_i64(1, 2) == 2;
 }

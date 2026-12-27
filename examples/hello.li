@@ -1,4 +1,4 @@
-// 你好世界：最小示例
+// 你好世界：最小示例 | EN: Hello world: minimal example
 fn main() {
     __println("你好，li 语言！");
 }

@@ -1,17 +1,17 @@
 // =====================================================================
-// li 自举前端 · 词法器（M3.1）
-// 职责：把 li 源码切分为与种子编译器 `compiler/bootstrap/src/lexer.rs` 完全一致的
-//       规范 token 流（行:列、种类、转义载荷），供 `scripts/diff_front.py` 差分验证。
-// 约束：
-//   - 只使用 li 基础子集（struct / 数组 / 循环 / 字符串 / 函数），不依赖泛型/闭包；
-//   - li 的 `len()` / `__str_slice` 按**字符（Unicode 标量）**计，本词法器全程按字符下标
-//     扫描，列号每字符 +1（与 Rust 种子按 char 计列一致）；需要原始字节值时先用
-//     `__str_byte` 取整字符的字节（单字节 ASCII 码点即其字节值）；
-//   - 非 ASCII 字符一律视为标识符字符（完整 Unicode 分类表列入后续里程碑，语料集以内一致）；
-//   - 浮点字面量只输出种类（载荷为空），不做浮点格式化跨语言比对。
+// li 自举前端 · 词法器（M3.1） | EN: li self-hosted front-end · lexer (M3.1)
+// 职责：把 li 源码切分为与种子编译器 `compiler/bootstrap/src/lexer.rs` 完全一致的 | EN: Responsibility: split li source into a token stream exactly matching seed compiler `compiler/bootstrap/src/lexer.rs`
+//       规范 token 流（行:列、种类、转义载荷），供 `scripts/diff_front.py` 差分验证。 | EN: canonical token stream (line:col, kind, escaped payload) for `scripts/diff_front.py` differential checks.
+// 约束： | EN: Constraints:
+//   - 只使用 li 基础子集（struct / 数组 / 循环 / 字符串 / 函数），不依赖泛型/闭包； | EN: - uses only the basic li subset (struct / array / loop / string / function), no generics/closures;
+//   - li 的 `len()` / `__str_slice` 按**字符（Unicode 标量）**计，本词法器全程按字符下标 | EN: - li's `len()` / `__str_slice` count **characters (Unicode scalars)**; this lexer indexes characters throughout
+//     扫描，列号每字符 +1（与 Rust 种子按 char 计列一致）；需要原始字节值时先用 | EN: scan with column +1 per character (matching Rust seed char-based columns); for raw byte values first use
+//     `__str_byte` 取整字符的字节（单字节 ASCII 码点即其字节值）； | EN: `__str_byte` gets the byte of a whole character (single-byte ASCII codepoint equals its byte value);
+//   - 非 ASCII 字符一律视为标识符字符（完整 Unicode 分类表列入后续里程碑，语料集以内一致）； | EN: - all non-ASCII characters count as identifier characters (full Unicode table is a later milestone; corpus is consistent);
+//   - 浮点字面量只输出种类（载荷为空），不做浮点格式化跨语言比对。 | EN: - float literals emit only kind (empty payload), no cross-language float formatting comparison.
 // =====================================================================
 
-/// 规范记号：kind 为种类名，text 为转义载荷，line/col 为 1 起始的行列号
+/// 规范记号：kind 为种类名，text 为转义载荷，line/col 为 1 起始的行列号 | EN: canonical token: kind is kind name, text is escaped payload, line/col are 1-based
 pub struct Tok {
     kind: str,
     text: str,
@@ -21,7 +21,7 @@ pub struct Tok {
     col: i64,
 }
 
-/// 词法结果：ok=false 时 err_line/err_col/err_msg 描述首个词法错误
+/// 词法结果：ok=false 时 err_line/err_col/err_msg 描述首个词法错误 | EN: lex result: when ok=false, err_line/err_col/err_msg describe first lex error
 pub struct LexOut {
     ok: bool,
     toks: [Tok],
@@ -30,25 +30,25 @@ pub struct LexOut {
     err_msg: str,
 }
 
-// ASCII 码点 0x00..0x7F 的表（每个字符 1 字节，字符下标即码点值）
+// ASCII 码点 0x00..0x7F 的表（每个字符 1 字节，字符下标即码点值） | EN: ASCII codepoint table 0x00..0x7F (1 byte per char, char index = codepoint value)
 const ASCII_TABLE: str = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2A\x2B\x2C\x2D\x2E\x2F\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3A\x3B\x3C\x3D\x3E\x3F\x40\x41\x42\x43\x44\x45\x46\x47\x48\x49\x4A\x4B\x4C\x4D\x4E\x4F\x50\x51\x52\x53\x54\x55\x56\x57\x58\x59\x5A\x5B\x5C\x5D\x5E\x5F\x60\x61\x62\x63\x64\x65\x66\x67\x68\x69\x6A\x6B\x6C\x6D\x6E\x6F\x70\x71\x72\x73\x74\x75\x76\x77\x78\x79\x7A\x7B\x7C\x7D\x7E\x7F";
-// U+0080..U+00FF 共 128 个字符（源码里按码点逐个写 \xNN 转义；`\xNN` 转义解码表）
+// U+0080..U+00FF 共 128 个字符（源码里按码点逐个写 \xNN 转义；`\xNN` 转义解码表） | EN: U+0080..U+00FF: 128 characters (written in source as \xNN escapes per codepoint; `\xNN` decode table)
 const CP_TABLE: str = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8A\x8B\x8C\x8D\x8E\x8F\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9D\x9E\x9F\xA0\xA1\xA2\xA3\xA4\xA5\xA6\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF\xB0\xB1\xB2\xB3\xB4\xB5\xB6\xB7\xB8\xB9\xBA\xBB\xBC\xBD\xBE\xBF\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF";
-// 十六进制字符表
+// 十六进制字符表 | EN: hex digit table
 const HEX_DIGITS: str = "0123456789abcdef";
 
-/// 取字符下标 i 处的 1 字符字符串（调用方保证 0 <= i < s.len()）
+/// 取字符下标 i 处的 1 字符字符串（调用方保证 0 <= i < s.len()） | EN: 1-character string at char index i (caller ensures 0 <= i < s.len())
 fn ch_at(s: str, i: i64) -> str {
     return __str_slice(s, i, i + 1);
 }
 
-/// 取字符下标 i 处字符的单字节 ASCII 值；多字节字符返回 -1
+/// 取字符下标 i 处字符的单字节 ASCII 值；多字节字符返回 -1 | EN: single-byte ASCII value of char at index i; multibyte returns -1
 fn ascii_at(s: str, i: i64) -> i64 {
     let c: str = ch_at(s.clone(), i);
     return ascii_of(c.clone());
 }
 
-/// 单字节 ASCII 字符的字节值；多字节（非 ASCII）字符（UTF-8 首字节 >=0x80）返回 -1
+/// 单字节 ASCII 字符的字节值；多字节（非 ASCII）字符（UTF-8 首字节 >=0x80）返回 -1 | EN: byte value of single-byte ASCII character; multibyte (non-ASCII) returns -1 (UTF-8 lead >=0x80)
 fn ascii_of(c: str) -> i64 {
     let b: i64 = __str_byte(c.clone(), 0);
     if b < 128 {
@@ -61,7 +61,7 @@ fn is_digit(b: i64) -> bool {
     return b >= 48 && b <= 57;
 }
 
-/// 标识符起始：ASCII 字母/下划线（非 ASCII 由调用方按 `c < 0` 放行）
+/// 标识符起始：ASCII 字母/下划线（非 ASCII 由调用方按 `c < 0` 放行） | EN: identifier start: ASCII letter/underscore (non-ASCII allowed by caller as `c < 0`)
 fn is_alpha_code(b: i64) -> bool {
     return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
 }
@@ -87,8 +87,8 @@ fn hex_char(d: i64) -> str {
     return __str_slice(HEX_DIGITS, d, d + 1);
 }
 
-/// 码点 → 字符（对应种子词法器里 `s.push(v as char)`：0x00..0x7F 取 ASCII 表，
-/// 0x80..0xFF 取 U+0080..U+00FF 表；`\xNN` 转义只可能产生这两段码点）
+/// 码点 → 字符（对应种子词法器里 `s.push(v as char)`：0x00..0x7F 取 ASCII 表， | EN: codepoint -> char (matching seed lexer `s.push(v as char)`: 0x00..0x7F ASCII table,
+/// 0x80..0xFF 取 U+0080..U+00FF 表；`\xNN` 转义只可能产生这两段码点） | EN: 0x80..0xFF indexes U+0080..U+00FF table; `\xNN` escapes can only produce these two ranges)
 fn utf8_from_cp(cp: i64) -> str {
     if cp < 0x80 {
         return ch_at(ASCII_TABLE, cp);
@@ -96,7 +96,7 @@ fn utf8_from_cp(cp: i64) -> str {
     return ch_at(CP_TABLE, cp - 0x80);
 }
 
-/// 记号载荷转义（与种子 `escape_token_text` 逐字符一致；原始字节 >=0x20 的字符原样保留）
+/// 记号载荷转义（与种子 `escape_token_text` 逐字符一致；原始字节 >=0x20 的字符原样保留） | EN: token payload escaping (char-identical to seed `escape_token_text`; raw bytes >=0x20 kept)
 fn escape_text(s: str) -> str {
     let n: i64 = s.len();
     let mut out: str = "";
@@ -124,7 +124,7 @@ fn escape_text(s: str) -> str {
     return out;
 }
 
-/// 关键字识别：命中返回关键字本身，否则返回空串
+/// 关键字识别：命中返回关键字本身，否则返回空串 | EN: keyword recognition: return keyword itself on match, else empty string
 fn keyword_of(word: str) -> str {
     if word.clone() == "fn" { return "fn"; }
     if word.clone() == "let" { return "let"; }
@@ -153,7 +153,7 @@ fn keyword_of(word: str) -> str {
     return "";
 }
 
-/// 空符号数组的 li 惯用法：先放一个占位元素再 pop 清空
+/// 空符号数组的 li 惯用法：先放一个占位元素再 pop 清空 | EN: li idiom for empty symbol array: push a placeholder then pop to clear
 fn empty_toks() -> [Tok] {
     let mut a: [Tok] = [Tok { kind: "", text: "", val: "", iv: 0, line: 0, col: 0 }];
     a.pop();
@@ -165,7 +165,7 @@ fn fail(l: i64, c: i64, msg: str) -> LexOut {
     return LexOut { ok: false, toks: empty, err_line: l, err_col: c, err_msg: msg };
 }
 
-/// 词法分析入口：成功返回 ok=true 与以 eof 结尾的记号流；失败返回首个词法错误
+/// 词法分析入口：成功返回 ok=true 与以 eof 结尾的记号流；失败返回首个词法错误 | EN: lexer entry: success returns ok=true and token stream ending in eof; failure returns first lex error
 pub fn tokenize(src: str) -> LexOut {
     let n: i64 = src.len();
     let mut i: i64 = 0;
@@ -177,7 +177,7 @@ pub fn tokenize(src: str) -> LexOut {
         let cc: str = ch_at(src.clone(), i);
         let c: i64 = ascii_of(cc.clone());
 
-        // ---- 空白 ----
+        // ---- 空白 ---- | EN: whitespace
         if c == 32 || c == 9 || c == 13 || c == 10 {
             i = i + 1;
             if c == 10 {
@@ -189,7 +189,7 @@ pub fn tokenize(src: str) -> LexOut {
             continue;
         }
 
-        // ---- 注释（// 行注释 与 /* */ 可嵌套块注释）----
+        // ---- 注释（// 行注释 与 /* */ 可嵌套块注释）---- | EN: comments (// line comments and /* */ nestable block comments)
         if c == 47 && i + 1 < n {
             let c2: i64 = ascii_at(src.clone(), i + 1);
             if c2 == 47 {
@@ -244,7 +244,7 @@ pub fn tokenize(src: str) -> LexOut {
         let l: i64 = line;
         let c0: i64 = col;
 
-        // ---- 字符串字面量（支持 \n \t \r \\ \" \0 与 \xNN）----
+        // ---- 字符串字面量（支持 \n \t \r \\ \" \0 与 \xNN）---- | EN: string literals (supports \n \t \r \\ \" \0 and \xNN)
         if c == 34 {
             i = i + 1;
             col = col + 1;
@@ -311,7 +311,7 @@ pub fn tokenize(src: str) -> LexOut {
             continue;
         }
 
-        // ---- 数字字面量（0x/0X 十六进制、0b/0B 二进制、下划线分隔、可选小数与指数）----
+        // ---- 数字字面量（0x/0X 十六进制、0b/0B 二进制、下划线分隔、可选小数与指数）---- | EN: numeric literals (0x/0X hex, 0b/0B binary, underscore separators, optional fraction and exponent)
         if is_digit(c) {
             if c == 48 && i + 1 < n {
                 let nx: i64 = ascii_at(src.clone(), i + 1);
@@ -380,7 +380,7 @@ pub fn tokenize(src: str) -> LexOut {
                     num_run = false;
                 }
             }
-            // 仅当小数点后紧跟数字时视为浮点数，避免与 `1..2` 冲突
+            // 仅当小数点后紧跟数字时视为浮点数，避免与 `1..2` 冲突 | EN: treat as float only when a digit follows the dot, avoiding conflict with `1..2`
             if i + 1 < n && ascii_at(src.clone(), i) == 46 && is_digit(ascii_at(src.clone(), i + 1)) {
                 is_float = true;
                 raw = raw + ".";
@@ -400,7 +400,7 @@ pub fn tokenize(src: str) -> LexOut {
                     }
                 }
             }
-            // 允许 1e10 / 1.5e-3 形式的指数（无数字则整体回退）
+            // 允许 1e10 / 1.5e-3 形式的指数（无数字则整体回退） | EN: allow exponents like 1e10 / 1.5e-3 (fall back entirely if no digits)
             if i < n && (ascii_at(src.clone(), i) == 101 || ascii_at(src.clone(), i) == 69) {
                 let save_i: i64 = i;
                 let save_col: i64 = col;
@@ -437,7 +437,7 @@ pub fn tokenize(src: str) -> LexOut {
                 }
             }
             if is_float {
-                // 校验小数/指数形状；原文存入 val 供 AST 转储与发射器使用（text 仍为空以保持 tokens 差分口径）
+                // 校验小数/指数形状；原文存入 val 供 AST 转储与发射器使用（text 仍为空以保持 tokens 差分口径） | EN: validate fraction/exponent shape; store original in val for AST dump and emitter (text remains empty to keep tokens diff baseline)
                 let mut okf: bool = true;
                 let mut has_digit_f: bool = false;
                 let mut dots: i64 = 0;
@@ -499,7 +499,7 @@ pub fn tokenize(src: str) -> LexOut {
             continue;
         }
 
-        // ---- 标识符 / 关键字（非 ASCII 字符一律视为标识符字符）----
+        // ---- 标识符 / 关键字（非 ASCII 字符一律视为标识符字符）---- | EN: identifiers / keywords (all non-ASCII characters count as identifier characters)
         if (c >= 0 && is_alpha_code(c)) || c < 0 {
             let mut ident: str = "";
             let mut id_run: bool = true;
@@ -523,7 +523,7 @@ pub fn tokenize(src: str) -> LexOut {
             continue;
         }
 
-        // ---- 运算符与分隔符（多字符优先，与种子顺序一致）----
+        // ---- 运算符与分隔符（多字符优先，与种子顺序一致）---- | EN: operators and delimiters (multi-character first, matching seed order)
         let mut n1: i64 = -1;
         if i + 1 < n {
             n1 = ascii_at(src.clone(), i + 1);

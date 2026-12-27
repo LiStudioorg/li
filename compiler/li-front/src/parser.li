@@ -1,16 +1,16 @@
 // =====================================================================
-// li 自举前端 · 语法分析器（M3.2，单值状态打包版）
-// 设计：li 当前子集不允许函数形参可变/多返回值，因此解析状态与产物打包进单个 str：
+// li 自举前端 · 语法分析器（M3.2，单值状态打包版） | EN: li self-hosted front-end · parser (M3.2, single-value packed state)
+// 设计：li 当前子集不允许函数形参可变/多返回值，因此解析状态与产物打包进单个 str： | EN: Design: li subset disallows mutable params/multiple returns, so parser state and result are packed into one str:
 //   res = body + "\x01" + state
-//   - 成功 state = "ok" + 8位十六进制位置 + 1位 allow 开关（11 字符）；
-//   - 失败 state = "er" + 8位十六进制行号 + 8位十六进制列号（18 字符），body 为错误信息；
-//   - 成功时 body 为规范化 AST 片段（多子节点直接拼接；列表 body 带 "数量\x02内容" 前缀）。
-// 语法规则、错误文本与行号归属逐一对应种子 compiler/bootstrap/src/parser.rs，
-// 产物与种子 `li ast`（astdump.rs）逐字节一致。
+//   - 成功 state = "ok" + 8位十六进制位置 + 1位 allow 开关（11 字符）； | EN: - success state = "ok" + 8-hex position + 1 allow flag (11 chars);
+//   - 失败 state = "er" + 8位十六进制行号 + 8位十六进制列号（18 字符），body 为错误信息； | EN: - failure state = "er" + 8-hex line + 8-hex column (18 chars), body is the error message;
+//   - 成功时 body 为规范化 AST 片段（多子节点直接拼接；列表 body 带 "数量\x02内容" 前缀）。 | EN: - success body is canonical AST fragment (concatenate child nodes; list bodies have "count\x02content" prefix).
+// 语法规则、错误文本与行号归属逐一对应种子 compiler/bootstrap/src/parser.rs， | EN: grammar rules, error text, and line attribution correspond one-to-one to seed compiler/bootstrap/src/parser.rs,
+// 产物与种子 `li ast`（astdump.rs）逐字节一致。 | EN: output is byte-for-byte identical to seed `li ast` (astdump.rs).
 // =====================================================================
 
 // ---------------------------------------------------------------------
-// 十六进制与状态打包
+// 十六进制与状态打包 | EN: hex and state packing
 // ---------------------------------------------------------------------
 fn hexd(d: i64) -> str {
     return __str_slice("0123456789abcdef", d, d + 1);
@@ -109,7 +109,7 @@ fn res_body(r: str) -> str {
 }
 
 pub fn result_to_text(r: str) -> str {
-    // 供 CLI 使用：成功返回体；失败返回 "语法错误 行:列: 信息"
+    // 供 CLI 使用：成功返回体；失败返回 "语法错误 行:列: 信息" | EN: for CLI use: return body on success; on failure return "语法错误 line:col: message"
     let st: str = res_st(r.clone());
     if st_is_err(st.clone()) {
         return "语法错误 " + __str_from_i64(st_line(st.clone())) + ":" + __str_from_i64(st_col(st.clone())) + ": " + res_body(r.clone());
@@ -127,7 +127,7 @@ fn e_here(toks: &[lexer::Tok], st: str, msg: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 记号访问
+// 记号访问 | EN: token access
 // ---------------------------------------------------------------------
 fn tk_kind(toks: &[lexer::Tok], st: str) -> str {
     return toks[st_pos(st)].kind.clone();
@@ -189,7 +189,7 @@ fn expect_ident(toks: &[lexer::Tok], st: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 文本转义与记号调试名
+// 文本转义与记号调试名 | EN: text escapes and token debug names
 // ---------------------------------------------------------------------
 fn dump_esc(s: str) -> str {
     let n: i64 = s.len();
@@ -338,7 +338,7 @@ fn tok_dbg(toks: &[lexer::Tok], st: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 片段拼接与列表编码
+// 片段拼接与列表编码 | EN: fragment concatenation and list encoding
 // ---------------------------------------------------------------------
 fn mk_list(count: i64, items: str) -> str {
     return __str_from_i64(count) + "\x02" + items;
@@ -419,7 +419,7 @@ fn h_e(h: str, k: str, v: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 程序与项
+// 程序与项 | EN: programs and items
 // ---------------------------------------------------------------------
 pub fn parse_program(toks: &[lexer::Tok], start: str) -> str {
     let mut st: str = start;
@@ -965,7 +965,7 @@ fn is_block_like(k: str) -> bool {
     return false;
 }
 
-// 表达式产物 body 统一编码：kind \x02 single \x02 path \x02 frag
+// 表达式产物 body 统一编码：kind \x02 single \x02 path \x02 frag | EN: expression result body unified encoding: kind \x02 single \x02 path \x02 frag
 fn mk_named(kind: str, single: bool, path: str, frag: str) -> str {
     let mut sg: str = "0";
     if single { sg = "1"; }
@@ -1207,9 +1207,9 @@ fn parse_let(toks: &[lexer::Tok], start: str) -> str {
     return pack(wrap(h, eb_frag(res_body(init.clone()))), st.clone());
 }
 
-// 二元运算符绑定力：body = "1\x02l\x02r\x02op" 或 "0"（各段以控制字符 \x02 分隔）
+// 二元运算符绑定力：body = "1\x02l\x02r\x02op" 或 "0"（各段以控制字符 \x02 分隔） | EN: binary operator precedence: body = "1\x02l\x02r\x02op" or "0" (segments separated by \x02)
 fn bin_bp(kind: str) -> str {
-    // 段序：命中标志 \x02 左绑定力 \x02 右绑定力 \x02 运算符名（与种子 bin_bp 的 (l_bp, r_bp) 一致）
+    // 段序：命中标志 \x02 左绑定力 \x02 右绑定力 \x02 运算符名（与种子 bin_bp 的 (l_bp, r_bp) 一致） | EN: segment order: match flag \x02 left binding power \x02 right binding power \x02 operator name (matching seed bin_bp)
     if kind.clone() == "oror" { return "1\x021\x022\x02or"; }
     if kind.clone() == "andand" { return "1\x023\x024\x02and"; }
     if kind.clone() == "eqeq" { return "1\x025\x026\x02eq"; }
@@ -1982,7 +1982,7 @@ fn parse_if(toks: &[lexer::Tok], start: str) -> str {
     return pack(mk_named("If", false, "", wrap(h, kids.clone())), st.clone());
 }
 
-/// 初始解析状态：位置 0、allow_struct_lit=true
+/// 初始解析状态：位置 0、allow_struct_lit=true | EN: initial parse state: position 0, allow_struct_lit=true
 pub fn start_state() -> str {
     return sok(0, true);
 }

@@ -1,27 +1,27 @@
 // =====================================================================
-// li 自举前端 · IR/字节码发射器（M3.3 最小核心子集）
-// 输入：种子兼容的规范 AST 转储文本（`li ast` 格式）；输出：与种子
-// `li build -O0 --target bytecode` + `li vm --disasm` 逐字节一致的
-// 字节码反汇编清单（函数序列表头 + 每函数指令与字节偏移）。
-// 状态按值打包进字符串：
+// li 自举前端 · LASM 发射器（M3.3 最小核心子集，原生 x86-64 发射器待实现） | EN: li self-hosted front-end · LASM emitter (M3.3 minimal core subset; native x86-64 emitter pending)
+// 输入：种子兼容的规范 AST 转储文本（`li ast` 格式）；输出：与种子 | EN: input: seed-compatible canonical AST dump text (`li ast` format); output: identical to seed
+// 种子编译器生成的 LASM 清单逐字节一致的 | EN: byte-for-byte identical with the native assembly listing
+// LASM 清单（函数序列表头 + 每函数指令与字节偏移）。 | EN: LASM listing (function sequence header + per-function instructions and byte offsets).
+// 状态按值打包进字符串： | EN: state packed by value into a string:
 //   st = vreg | label | locals | strings | loops | maxst
-//      locals  = 记录 `name|slot|ty;`
-//      strings = `数量\x05s0\x05s1...`（局部字符串池）
-//      loops   = 记录 `breakL:contL:used;`
-//   res = body + "\x01" + ...（见各函数注释）
-// 指令记录：`大小\x03种类\x03参数\x03文本\x04`
-//   种类 n 普通 / j 跳转（参数=标签号）/ c 调用（参数=符号）/ s 字符串常数（参数=局部池下标）
-// 支持子集：单文件顶层 fn；i64/bool/str；let/赋值/表达式语句/return；
-//   常量、局部变量、一元负号与逻辑非、算术/比较/逻辑/位运算、用户函数调用、
-//   内建 __print/__println/__print_i64/__println_i64/__str_from_i64、
-//   if/else、while、loop、break、continue、block 尾表达式。
+//      locals  = 记录 `name|slot|ty;` | EN: locals  = records `name|slot|ty;`
+//      strings = `数量\x05s0\x05s1...`（局部字符串池） | EN: strings = `count\x05s0\x05s1...` (local string pool)
+//      loops   = 记录 `breakL:contL:used;` | EN: loops   = records `breakL:contL:used;`
+//   res = body + "\x01" + ...（见各函数注释） | EN: res = body + "\x01" + ... (see each function's comments)
+// 指令记录：`大小\x03种类\x03参数\x03文本\x04` | EN: instruction record: `size\x03kind\x03arg\x03text\x04`
+//   种类 n 普通 / j 跳转（参数=标签号）/ c 调用（参数=符号）/ s 字符串常数（参数=局部池下标） | EN: kind n normal / j jump (arg=label) / c call (arg=symbol) / s string constant (arg=local pool index)
+// 支持子集：单文件顶层 fn；i64/bool/str；let/赋值/表达式语句/return； | EN: supported subset: single-file top-level fn; i64/bool/str; let/assign/expr statements/return;
+//   常量、局部变量、一元负号与逻辑非、算术/比较/逻辑/位运算、用户函数调用、 | EN: constants, locals, unary minus and logical not, arithmetic/comparison/logic/bitwise ops, user function calls,
+//   内建 __print/__println/__print_i64/__println_i64/__str_from_i64、 | EN: built-ins __print/__println/__print_i64/__println_i64/__str_from_i64,
+//   if/else、while、loop、break、continue、block 尾表达式。 | EN: if/else, while, loop, break, continue, block tail expressions.
 // =====================================================================
 
 const ASC_TABLE: str = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2A\x2B\x2C\x2D\x2E\x2F\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3A\x3B\x3C\x3D\x3E\x3F\x40\x41\x42\x43\x44\x45\x46\x47\x48\x49\x4A\x4B\x4C\x4D\x4E\x4F\x50\x51\x52\x53\x54\x55\x56\x57\x58\x59\x5A\x5B\x5C\x5D\x5E\x5F\x60\x61\x62\x63\x64\x65\x66\x67\x68\x69\x6A\x6B\x6C\x6D\x6E\x6F\x70\x71\x72\x73\x74\x75\x76\x77\x78\x79\x7A\x7B\x7C\x7D\x7E\x7F";
 const CP_TABLE2: str = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8A\x8B\x8C\x8D\x8E\x8F\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9D\x9E\x9F\xA0\xA1\xA2\xA3\xA4\xA5\xA6\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF\xB0\xB1\xB2\xB3\xB4\xB5\xB6\xB7\xB8\xB9\xBA\xBB\xBC\xBD\xBE\xBF\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF";
 
 // ---------------------------------------------------------------------
-// 基础文本工具（全部按字符下标）
+// 基础文本工具（全部按字符下标） | EN: basic text helpers (all by character index)
 // ---------------------------------------------------------------------
 fn ch(s: str, i: i64) -> str {
     return __str_slice(s, i, i + 1);
@@ -96,8 +96,8 @@ fn parse_dec(s: str) -> i64 {
     return v;
 }
 
-/// 把源码浮点字面量原文规范化为与种子反汇编一致的十进制文本（Rust f64 Display 口径）：
-/// 支持小数、指数、下划线已由词法去除的输入；不依赖浮点运算，纯十进制移位与去零。
+/// 把源码浮点字面量原文规范化为与种子反汇编一致的十进制文本（Rust f64 Display 口径）： | EN: normalize source float literal text to decimal text matching seed disassembly (Rust f64 Display):
+/// 支持小数、指数、下划线已由词法去除的输入；不依赖浮点运算，纯十进制移位与去零。 | EN: supports decimals, exponents, underscores already stripped by lexer; no float arithmetic, pure decimal shift and trim zeros.
 fn float_norm(raw: str) -> str {
     let rn: i64 = raw.len();
     let mut epos: i64 = -1;
@@ -149,7 +149,7 @@ fn float_norm(raw: str) -> str {
     } else {
         built = __str_slice(digits.clone(), 0, point) + "." + __str_slice(digits.clone(), point, dn);
     }
-    // 去掉整数部分多余前导零
+    // 去掉整数部分多余前导零 | EN: trim redundant leading zeros in integer part
     let bn: i64 = built.len();
     let mut bdot: i64 = -1;
     let mut j: i64 = 0;
@@ -165,7 +165,7 @@ fn float_norm(raw: str) -> str {
     let mut ip_start: i64 = 0;
     while ip_start < ip.len() - 1 && code_at(ip.clone(), ip_start) == 48 { ip_start = ip_start + 1; }
     ip = __str_slice(ip.clone(), ip_start, ip.len());
-    // 去掉小数部分末尾零
+    // 去掉小数部分末尾零 | EN: trim trailing zeros in fractional part
     let mut fend: i64 = fp.len();
     while fend > 0 && code_at(fp.clone(), fend - 1) == 48 { fend = fend - 1; }
     fp = __str_slice(fp.clone(), 0, fend);
@@ -173,7 +173,7 @@ fn float_norm(raw: str) -> str {
     return ip + "." + fp;
 }
 
-/// 解析 AST 转储转义文本为真实字符串值
+/// 解析 AST 转储转义文本为真实字符串值 | EN: parse AST dump escaped text into real string value
 fn unesc(s: str) -> str {
     let n: i64 = s.len();
     let mut out: str = "";
@@ -218,7 +218,7 @@ fn hexv(b: i64) -> i64 {
 }
 
 // ---------------------------------------------------------------------
-// 行切分与节点访问
+// 行切分与节点访问 | EN: line splitting and node access
 // ---------------------------------------------------------------------
 fn split_lines(s: str) -> [str] {
     let mut out: [str] = [""];
@@ -259,7 +259,7 @@ fn node_tag(l: str) -> str {
     return __str_slice(l, ind, i);
 }
 
-/// 取属性：按 `键=值` 顺序扫描；`v` 的值延伸到行尾（可含空格），其余到下一个空格
+/// 取属性：按 `键=值` 顺序扫描；`v` 的值延伸到行尾（可含空格），其余到下一个空格 | EN: get attribute: scan `key=value` in order; `v` value runs to end of line (may contain spaces), others to next space
 fn attr(l: str, key: str) -> str {
     let n: i64 = l.len();
     let mut i: i64 = line_ind(l.clone());
@@ -289,7 +289,7 @@ fn attr(l: str, key: str) -> str {
 }
 
 fn child_end(lines: &[str], idx: i64) -> i64 {
-    // 返回 idx 子树之后第一个行号（indent <= idx 的 indent）
+    // 返回 idx 子树之后第一个行号（indent <= idx 的 indent） | EN: return first line number after subtree idx (indent <= idx's indent)
     let ind: i64 = line_ind(lines[idx].clone());
     let n: i64 = lines.len();
     let mut i: i64 = idx + 1;
@@ -297,7 +297,7 @@ fn child_end(lines: &[str], idx: i64) -> i64 {
     return i;
 }
 
-/// 在 [from,to) 中找下一行缩进为 ind 的节点（即本层兄弟）
+/// 在 [from,to) 中找下一行缩进为 ind 的节点（即本层兄弟） | EN: find next node in [from,to) with indentation ind (siblings at this level)
 fn skip_to_indent(lines: &[str], from: i64, ind: i64) -> i64 {
     let n: i64 = lines.len();
     let mut i: i64 = from;
@@ -306,7 +306,7 @@ fn skip_to_indent(lines: &[str], from: i64, ind: i64) -> i64 {
 }
 
 // ---------------------------------------------------------------------
-// 状态打包：st = vreg | label | locals | strings | loops | maxst
+// 状态打包：st = vreg | label | locals | strings | loops | maxst | EN: state packing: st = vreg | label | locals | strings | loops | maxst
 // ---------------------------------------------------------------------
 fn st_pack(vreg: i64, label: i64, locals: str, strings: str, loops: str, maxst: i64, curmod: str) -> str {
     return __str_from_i64(vreg) + "\x02" + __str_from_i64(label) + "\x02" + locals.clone() + "\x02" + strings.clone() + "\x02" + loops.clone() + "\x02" + __str_from_i64(maxst) + "\x02" + curmod.clone();
@@ -342,7 +342,7 @@ fn st_rebuild(st: str, vreg: i64, label: i64, locals: str, strings: str, loops: 
     return st_pack(vreg, label, locals, strings, loops, maxst, st_mod(st.clone()));
 }
 
-/// 只替换状态串的第 idx 个字段（一次扫描 + 一次拼接，避免全字段重建）。
+/// 只替换状态串的第 idx 个字段（一次扫描 + 一次拼接，避免全字段重建）。 | EN: replace only field idx of state string (one scan + one concat, avoiding rebuilding all fields).
 fn st_replace(st: str, idx: i64, val: str) -> str {
     let n: i64 = st.len();
     let mut cur: i64 = 0;
@@ -387,19 +387,19 @@ fn st_bump_max(st: str, m: i64) -> str {
     return st_replace(st.clone(), 5, __str_from_i64(mm));
 }
 
-/// 分配临时虚拟寄存器：返回新 st，编号 = 旧 st_vreg
+/// 分配临时虚拟寄存器：返回新 st，编号 = 旧 st_vreg | EN: allocate temporary vreg: return new st with number = old st_vreg
 fn st_new_temp(st: str) -> str {
     return st_drop_vreg(st);
 }
 
 // ---------------------------------------------------------------------
-// 局部变量表（按字符串记录存储）
+// 局部变量表（按字符串记录存储） | EN: local variable table (stored as string records)
 // ---------------------------------------------------------------------
 fn loc_add(locals: str, name: str, slot: i64, ty: str) -> str {
     return locals + name.clone() + "|" + __str_from_i64(slot) + "|" + ty.clone() + ";";
 }
 
-/// 返回 `slot|ty`；找不到返回空串
+/// 返回 `slot|ty`；找不到返回空串 | EN: return `slot|ty`; empty string if not found
 fn loc_find(locals: str, name: str) -> str {
     let n: i64 = locals.len();
     let mut i: i64 = 0;
@@ -437,7 +437,7 @@ fn loc_ty(found: str) -> str {
     return __str_slice(found.clone(), p + 1, found.len());
 }
 
-/// 截断到 count 条记录
+/// 截断到 count 条记录 | EN: truncate to count records
 fn loc_trunc(locals: str, count: i64) -> str {
     if count <= 0 { return ""; }
     let n: i64 = locals.len();
@@ -456,7 +456,7 @@ fn loc_trunc(locals: str, count: i64) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 局部字符串池：`数量\x05s0\x05s1...`
+// 局部字符串池：`数量\x05s0\x05s1...` | EN: local string pool: `count\x05s0\x05s1...`
 // ---------------------------------------------------------------------
 fn strs_count(pool: str) -> i64 {
     let p: i64 = find_c(pool.clone(), 5);
@@ -487,7 +487,7 @@ fn strs_get(pool: str, idx: i64) -> str {
     return "";
 }
 
-/// 查找或追加字符串，返回 `新池\x01下标`
+/// 查找或追加字符串，返回 `新池\x01下标` | EN: find or append string, return `new_pool\x01index`
 fn strs_intern(pool: str, s: str) -> str {
     let cnt: i64 = strs_count(pool.clone());
     let mut i: i64 = 0;
@@ -498,12 +498,12 @@ fn strs_intern(pool: str, s: str) -> str {
         i = i + 1;
     }
     let np: str = __str_from_i64(cnt + 1) + "\x05" + strs_items(pool.clone()) + s.clone() + "\x05";
-    // 规整：items 已在末尾多一个 \x05 无妨，读取按计数与分隔符定位
+    // 规整：items 已在末尾多一个 \x05 无妨，读取按计数与分隔符定位 | EN: normalization: a trailing extra \x05 in items is harmless; reads locate by count and separators
     return np + "\x01" + __str_from_i64(cnt);
 }
 
 // ---------------------------------------------------------------------
-// 指令记录：`大小\x03种类\x03参数\x03文本\x04`
+// 指令记录：`大小\x03种类\x03参数\x03文本\x04` | EN: instruction record: `size\x03kind\x03arg\x03text\x04`
 // ---------------------------------------------------------------------
 fn rec(size: i64, kind: str, arg: str, text: str) -> str {
     return __str_from_i64(size) + "\x03" + kind.clone() + "\x03" + arg.clone() + "\x03" + text.clone() + "\x04";
@@ -526,7 +526,7 @@ fn r_jmp(kind: str, label: i64, text: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 函数签名表预先扫描：sym|nparams|ret|ptys...;（用于调用返回类型与目标）
+// 函数签名表预先扫描：sym|nparams|ret|ptys...;（用于调用返回类型与目标） | EN: function signature table pre-scanned: sym|nparams|ret|ptys...; (for call return types and targets)
 // ---------------------------------------------------------------------
 fn collect_fns(lines: &[str]) -> str {
     let n: i64 = lines.len();
@@ -568,7 +568,7 @@ fn collect_fns(lines: &[str]) -> str {
     return out;
 }
 
-/// 函数签名查找：返回 `ret|pty0|pty1...`；找不到返回空串
+/// 函数签名查找：返回 `ret|pty0|pty1...`；找不到返回空串 | EN: function signature lookup: return `ret|pty0|pty1...`; empty string if not found
 fn fn_sig(fns: str, sym: str) -> str {
     let n: i64 = fns.len();
     let mut i: i64 = 0;
@@ -580,7 +580,7 @@ fn fn_sig(fns: str, sym: str) -> str {
             if p1 > 0 {
                 let nm: str = __str_slice(recs.clone(), 0, p1);
                 if nm == sym.clone() {
-                    // 跳过 nparams 字段，返回剩余部分（ret|ptys）
+                    // 跳过 nparams 字段，返回剩余部分（ret|ptys） | EN: skip nparams field and return remainder (ret|ptys)
                     let rest: str = __str_slice(recs.clone(), p1 + 1, recs.len());
                     let p2: i64 = find_c(rest.clone(), 124);
                     if p2 < 0 { return rest.clone(); }
@@ -600,7 +600,7 @@ fn sig_ret(sig: str) -> str {
     return __str_slice(sig.clone(), 0, p);
 }
 
-// 打包工具：res = 若干字段以 \x01 分隔；字段本身不含 \x01
+// 打包工具：res = 若干字段以 \x01 分隔；字段本身不含 \x01 | EN: packing helper: res = fields separated by \x01; fields themselves contain no \x01
 fn pk2(a: str, b: str) -> str {
     return a.clone() + "\x01" + b.clone();
 }
@@ -673,7 +673,7 @@ fn is_node_tail(tg: str) -> bool {
     return tg.clone() == "Tail" || tg.clone() == "If" || tg.clone() == "While" || tg.clone() == "Loop" || tg.clone() == "Return" || tg.clone() == "Binary" || tg.clone() == "Unary" || tg.clone() == "Call" || tg.clone() == "Ident" || tg.clone() == "Binary" || tg.clone() == "BlockExpr" || tg.clone() == "If";
 }
 // ---------------------------------------------------------------------
-// 循环上下文栈
+// 循环上下文栈 | EN: loop context stack
 // ---------------------------------------------------------------------
 fn loops_push(loops: str, brk: i64, cont: i64, used: bool) -> str {
     let mut u: str = "0";
@@ -719,11 +719,11 @@ fn loop_field(rec_s: str, idx: i64) -> str {
     return "";
 }
 
-/// 把栈顶记录的 used 置 1
+/// 把栈顶记录的 used 置 1 | EN: set used of top stack record to 1
 fn loops_mark_used(loops: str) -> str {
     let n: i64 = loops.len();
     if n < 3 { return loops.clone(); }
-    // 末尾形如 `...:0;` 或 `...:1;`
+    // 末尾形如 `...:0;` 或 `...:1;` | EN: tail like `...:0;` or `...:1;`
     let u_pos: i64 = n - 2;
     let mut out: str = __str_slice(loops.clone(), 0, u_pos);
     out = out + "1;";
@@ -810,7 +810,7 @@ fn bin_ret_ty(op: str, lty: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 表达式降级：返回 pk4(body, st, vreg, ty)
+// 表达式降级：返回 pk4(body, st, vreg, ty) | EN: expression lowering: return pk4(body, st, vreg, ty)
 // ---------------------------------------------------------------------
 fn expr_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let l: str = lines[idx].clone();
@@ -845,7 +845,7 @@ fn expr_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
         return pk4(body, st, __str_from_i64(dst), "bool");
     }
     if tg.clone() == "Str" {
-        // 字符串池内保存 esc 转义后的 ASCII 安全形式，避免控制字符与状态分隔符冲突
+        // 字符串池内保存 esc 转义后的 ASCII 安全形式，避免控制字符与状态分隔符冲突 | EN: string pool stores esc-escaped ASCII-safe form to avoid control chars conflicting with state separators
         let val: str = esc_lasm(unesc(attr(l.clone(), "v")));
         let ir: str = strs_intern(st_strings(st.clone()), val.clone());
         let np: str = fld1(ir.clone());
@@ -873,7 +873,7 @@ fn expr_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
             let dst: i64 = st_vreg(st.clone());
             st = st_new_temp(st.clone());
             if cty.clone() == "str" {
-                // ctx 内常量字符串已是 esc_lasm 转义形式，可直接入池
+                // ctx 内常量字符串已是 esc_lasm 转义形式，可直接入池 | EN: constant strings in ctx are already esc_lasm-escaped and can go directly into the pool
                 let ir: str = strs_intern(st_strings(st.clone()), cval.clone());
                 let np: str = fld1(ir.clone());
                 let lidx: i64 = parse_dec(fld2(ir.clone()));
@@ -980,7 +980,7 @@ fn expr_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
         return pk4(body, st, "0", "never");
     }
     if tg.clone() == "Unsafe" {
-        // unsafe 块在语义上透明：直接降级其内部 Block（审计信息由种子侧负责）
+        // unsafe 块在语义上透明：直接降级其内部 Block（审计信息由种子侧负责） | EN: unsafe blocks are semantically transparent: lower their inner Block directly (audit info handled by seed)
         let br: str = block_eval(lines, idx + 1, st.clone(), fns.clone());
         body = fld1(br.clone());
         st = fld2(br.clone());
@@ -1056,7 +1056,7 @@ fn expr_binary(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let mut st: str = st0.clone();
     let mut body: str = "";
 
-    // 逻辑与/或：短路降级（与种子 binary() 一致）
+    // 逻辑与/或：短路降级（与种子 binary() 一致） | EN: logical and/or: short-circuit lowering (matching seed binary())
     if op.clone() == "and" || op.clone() == "or" {
         let lr: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
         body = fld1(lr.clone());
@@ -1074,7 +1074,7 @@ fn expr_binary(lines: &[str], idx: i64, st0: str, fns: str) -> str {
         } else {
             body = body + r_jmp("j", l_short, "jnz");
         }
-        // 右子树行号
+        // 右子树行号 | EN: right subtree line number
         let l1_end: i64 = child_end(lines, idx + 1);
         let rr: str = expr_emit(lines, l1_end, st.clone(), fns.clone());
         let rbody: str = fld1(rr.clone());
@@ -1118,10 +1118,10 @@ fn expr_binary(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     return pk4(body, st, __str_from_i64(dst), bin_ret_ty(op.clone(), lty.clone()));
 }
 
-/// 把调用名解析为全限定符号：
-/// - 无限定名 → 当前模块前缀；
-/// - `别名::rest` → 查 Use/Mod 别名（如 fs→sys::fs、lexer→main::lexer、base→core::base）；
-/// - 已是 `main/sys/core/io` 开头 → 保持原样。
+/// 把调用名解析为全限定符号： | EN: resolve call name to fully qualified symbol:
+/// - 无限定名 → 当前模块前缀； | EN: - unqualified name -> current module prefix;
+/// - `别名::rest` → 查 Use/Mod 别名（如 fs→sys::fs、lexer→main::lexer、base→core::base）； | EN: - `alias::rest` -> look up Use/Mod alias (e.g. fs->sys::fs, lexer->main::lexer, base->core::base);
+/// - 已是 `main/sys/core/io` 开头 → 保持原样。 | EN: - already starts with `main/sys/core/io` -> keep unchanged.
 fn resolve_callee(fns: str, cur_mod: str, callee: str) -> str {
     let p: i64 = find_sub(callee.clone(), "::");
     if p < 0 {
@@ -1144,7 +1144,7 @@ fn resolve_callee(fns: str, cur_mod: str, callee: str) -> str {
     return cur_mod.clone() + "::" + callee.clone();
 }
 
-/// 子串查找（按字符下标，从 from 开始），找不到返回 -1
+/// 子串查找（按字符下标，从 from 开始），找不到返回 -1 | EN: substring search by character index from from; return -1 if not found
 fn find_sub_from(s: str, sub: str, from: i64) -> i64 {
     let n: i64 = s.len();
     let m: i64 = sub.len();
@@ -1237,7 +1237,7 @@ fn expr_if(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let l: str = lines[idx].clone();
     let has_else: str = attr(l.clone(), "has_else");
     let mut st: str = st0.clone();
-    // 条件
+    // 条件 | EN: condition
     let cr: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
     let mut body: str = fld1(cr.clone());
     st = fld2(cr.clone());
@@ -1252,7 +1252,7 @@ fn expr_if(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     st = st_inc_label(st.clone());
     body = body + r_load(cv) + r_jmp("j", l_else, "jz");
 
-    // then 分支 Block
+    // then 分支 Block | EN: then-branch Block
     let then_idx: i64 = child_end(lines, idx + 1);
     let tr: str = block_eval(lines, then_idx, st.clone(), fns.clone());
     let then_body: str = fld1(tr.clone());
@@ -1275,7 +1275,7 @@ fn expr_if(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let mut else_term: bool = false;
     if has_else.clone() == "1" {
         let else_idx: i64 = child_end(lines, then_idx);
-        // BlockExpr 节点：其子节点为 Block
+        // BlockExpr 节点：其子节点为 Block | EN: BlockExpr node: its child is Block
         let er: str = expr_emit(lines, else_idx, st.clone(), fns.clone());
         let ebody: str = fld1(er.clone());
         st = fld2(er.clone());
@@ -1360,9 +1360,9 @@ fn expr_loop(lines: &[str], idx: i64, st0: str, fns: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 语句与块降级
+// 语句与块降级 | EN: statement and block lowering
 // ---------------------------------------------------------------------
-/// 返回 pk3(body, st, term)
+/// 返回 pk3(body, st, term) | EN: return pk3(body, st, term)
 fn stmt_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let l: str = lines[idx].clone();
     let tg: str = node_tag(l.clone());
@@ -1381,7 +1381,7 @@ fn stmt_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
         let name: str = attr(l.clone(), "name");
         let has_ty: str = attr(l.clone(), "has_ty");
         let ann: str = norm_ty(attr(l.clone(), "ty"));
-        // 初始化表达式：首个缩进更深的子节点
+        // 初始化表达式：首个缩进更深的子节点 | EN: initializer expression: first child node with greater indentation
         let child: i64 = idx + 1;
         if child >= lines.len() || line_ind(lines[child].clone()) <= line_ind(l.clone()) {
             return pk3("发射器错误：let 缺少初始化表达式", st, "ERR");
@@ -1403,12 +1403,12 @@ fn stmt_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     }
     if tg.clone() == "Assign" {
         let op: str = attr(l.clone(), "op");
-        // 目标节点
+        // 目标节点 | EN: target node
         let tl: str = lines[idx + 1].clone();
         let tgt: str = node_tag(tl.clone());
         let value_idx: i64 = child_end(lines, idx + 1);
         if tgt.clone() == "Index" {
-            // 数组元素赋值：base[idx] = value（与种子一致按 base、idx、value 顺序求值后 arr.set）
+            // 数组元素赋值：base[idx] = value（与种子一致按 base、idx、value 顺序求值后 arr.set） | EN: array element assignment: base[idx] = value (evaluate base, idx, value in order then arr.set, matching seed)
             if op.clone() != "set" {
                 return pk3("发射器错误：数组元素仅支持直接赋值", st, "ERR");
             }
@@ -1478,7 +1478,7 @@ fn stmt_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     return pk3("发射器错误：" + __str_from_i64(idx) + ": 不支持的语句节点 " + tg.clone(), st, "ERR");
 }
 
-/// 块降级：返回 pk5(body, st, vreg, ty, term)
+/// 块降级：返回 pk5(body, st, vreg, ty, term) | EN: block lowering: return pk5(body, st, vreg, ty, term)
 fn block_eval(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let l: str = lines[idx].clone();
     if idx >= lines.len() || node_tag(l.clone()) != "Block" {
@@ -1534,7 +1534,7 @@ fn block_eval(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     return pk5(body, st, "0", "unit", "0");
 }
 
-/// 编译单个函数：返回 pk5(sym, meta, strings, body, err)
+/// 编译单个函数：返回 pk5(sym, meta, strings, body, err) | EN: compile one function: return pk5(sym, meta, strings, body, err)
 fn compile_fn(lines: &[str], fn_idx: i64, fns: str, cur_mod: str) -> str {
     let l: str = lines[fn_idx].clone();
     let name: str = attr(l.clone(), "name");
@@ -1575,7 +1575,7 @@ fn compile_fn(lines: &[str], fn_idx: i64, fns: str, cur_mod: str) -> str {
     let mut ty: str = fld4(br.clone());
     let term: str = fld5(br.clone());
     if ty.clone() == "ERR" {
-        // 从已生成的指令记录串尾部提取最后一条发射器错误诊断
+        // 从已生成的指令记录串尾部提取最后一条发射器错误诊断 | EN: extract the last emitter error diagnostic from the tail of generated instruction records
         let mut p: i64 = -1;
         let mut from: i64 = 0;
         let mut q: i64 = find_sub_from(body.clone(), "发射器错误：", from);
@@ -1599,7 +1599,7 @@ fn compile_fn(lines: &[str], fn_idx: i64, fns: str, cur_mod: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 记录与映射查找
+// 记录与映射查找 | EN: record and mapping lookup
 // ---------------------------------------------------------------------
 fn find_from(s: str, code: i64, from: i64) -> i64 {
     let n: i64 = s.len();
@@ -1627,7 +1627,7 @@ fn rec_field(r: str, idx: i64) -> str {
     return "";
 }
 
-/// 扫描指令记录中的调用目标：返回每个调用前加 \x05 的拼接串
+/// 扫描指令记录中的调用目标：返回每个调用前加 \x05 的拼接串 | EN: scan call targets in instruction records; return concatenation of each call prefixed with \x05
 fn scan_calls(body: str) -> str {
     let n: i64 = body.len();
     let mut out: str = "";
@@ -1702,9 +1702,9 @@ fn meta_part(meta: str, idx: i64) -> str {
     return "";
 }
 
-/// 函数体记录 → 反汇编文本行（带字节偏移与函数内标签回填）
+/// 函数体记录 → 反汇编文本行（带字节偏移与函数内标签回填） | EN: function body records -> listing text lines (with byte offsets and intra-function label backpatching)
 fn format_body(body: str, remap: str, syms: &[str]) -> str {
-    // 第一遍：收集标签偏移
+    // 第一遍：收集标签偏移 | EN: first pass: collect label offsets
     let mut labels: str = "|";
     let n: i64 = body.len();
     let mut off: i64 = 0;
@@ -1723,7 +1723,7 @@ fn format_body(body: str, remap: str, syms: &[str]) -> str {
         }
         p = q + 1;
     }
-    // 第二遍：输出
+    // 第二遍：输出 | EN: second pass: emit output
     let mut out: str = "";
     off = 0;
     p = 0;
@@ -1753,7 +1753,7 @@ fn format_body(body: str, remap: str, syms: &[str]) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 主入口：AST 转储文本 → 反汇编清单
+// 主入口：AST 转储文本 → 反汇编清单 | EN: main entry: AST dump text -> LASM listing
 // ---------------------------------------------------------------------
 fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
     let lines: [str] = split_lines(ast_text.clone());
@@ -1803,7 +1803,7 @@ fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
     if entry < 0 {
         return "发射器错误：缺少入口函数 main";
     }
-    // 可达函数（按调用关系求闭包）
+    // 可达函数（按调用关系求闭包） | EN: reachable functions (closure over call graph)
     let mut reach: [i64] = [0];
     reach.pop();
     let mut k: i64 = 0;
@@ -1837,7 +1837,7 @@ fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
             k = k + 1;
         }
     }
-    // 按源码顺序保留可达函数
+    // 按源码顺序保留可达函数 | EN: preserve reachable functions in source order
     let mut ksyms: [str] = [""];
     ksyms.pop();
     let mut kmetas: [str] = [""];
@@ -1856,7 +1856,7 @@ fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
         }
         k = k + 1;
     }
-    // 合并全局字符串池并生成每函数重映射表
+    // 合并全局字符串池并生成每函数重映射表 | EN: merge global string pool and build per-function remap table
     let mut gpool: str = "0";
     let mut gremaps: [str] = [""];
     gremaps.pop();
@@ -1879,7 +1879,7 @@ fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
         gremaps.push(rm);
         k = k + 1;
     }
-    // 组装输出
+    // 组装输出 | EN: assemble output
     let mut out: str = "";
     k = 0;
     while k < kn {
@@ -1904,7 +1904,7 @@ fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
     return out;
 }
 
-/// 与种子 `lasm_unescape` 对应的字符串转义：控制字符用 \xNN，其余原样
+/// 与种子 `lasm_unescape` 对应的字符串转义：控制字符用 \xNN，其余原样 | EN: string escaping matching seed `lasm_unescape`: control chars as \xNN, others unchanged
 fn esc_lasm(s: str) -> str {
     let n: i64 = s.len();
     let mut out: str = "";
@@ -1943,13 +1943,13 @@ pub fn emit_program_asm(ast_text: str) -> str {
 }
 
 // =====================================================================
-// M3.3c 扩展：结构体 / 数组 / 方法调用 / 常量 / 借用（向完整前端语言扩面）
-// 程序上下文 ctx（存在 st 第 7 字段，记录以 \x08 分隔）：
-//   S|结构体名|字段1:类型1|字段2:类型2...
-//   C|常量名|类型|值（字符串用 esc_lasm 转义保存，用时 unesc）
+// M3.3c 扩展：结构体 / 数组 / 方法调用 / 常量 / 借用（向完整前端语言扩面） | EN: M3.3c extension: structs / arrays / method calls / constants / borrows (toward full front-end language coverage)
+// 程序上下文 ctx（存在 st 第 7 字段，记录以 \x08 分隔）： | EN: program context ctx (7th field of st, records separated by \x08):
+//   S|结构体名|字段1:类型1|字段2:类型2... | EN: S|struct_name|field1:type1|field2:type2...
+//   C|常量名|类型|值（字符串用 esc_lasm 转义保存，用时 unesc） | EN: C|const_name|type|value (strings stored escaped by esc_lasm, unescaped when used)
 // =====================================================================
 fn norm_ty(s: str) -> str {
-    // 去引用前缀 & / &mut，并去掉路径限定（lexer::Tok → Tok，[lexer::Tok] → [Tok]）
+    // 去引用前缀 & / &mut，并去掉路径限定（lexer::Tok → Tok，[lexer::Tok] → [Tok]） | EN: strip reference prefix & / &mut and path qualification (lexer::Tok -> Tok, [lexer::Tok] -> [Tok])
     let mut t: str = s.clone();
     if t.len() >= 5 && __str_slice(t.clone(), 0, 4) == "&mut" && code_at(t.clone(), 4) == 32 {
         t = __str_slice(t.clone(), 5, t.len());
@@ -1972,7 +1972,7 @@ fn norm_ty(s: str) -> str {
                     break;
                 }
             }
-            // 若后面紧跟 :: 则丢弃该段路径前缀
+            // 若后面紧跟 :: 则丢弃该段路径前缀 | EN: if followed by :: then drop that path prefix segment
             if j + 1 < n && code_at(t.clone(), j) == 58 && code_at(t.clone(), j + 1) == 58 {
                 i = j + 2;
             } else {
@@ -2071,7 +2071,7 @@ fn collect_ctx(lines: &[str]) -> str {
                 val = attr(cl.clone(), "v");
                 kind = "float";
             } else if ctag.clone() == "Unary" {
-                // 负整数常量
+                // 负整数常量 | EN: negative integer constants
                 ty = "i64";
                 let il: str = lines[i + 2].clone();
                 val = "0-" + attr(il.clone(), "v");
@@ -2116,7 +2116,7 @@ fn ctx_rec(ctx: str, kind: str, name: str) -> str {
     return "";
 }
 
-/// 结构体字段表：返回 `f1:ty1|f2:ty2...`；未找到返回空串
+/// 结构体字段表：返回 `f1:ty1|f2:ty2...`；未找到返回空串 | EN: struct field table: return `f1:ty1|f2:ty2...`; empty string if not found
 fn struct_fields(ctx: str, name: str) -> str {
     let r: str = ctx_rec(ctx.clone(), "S", name.clone());
     if r.len() == 0 { return ""; }
@@ -2127,7 +2127,7 @@ fn struct_fields(ctx: str, name: str) -> str {
     return __str_slice(rest.clone(), p2 + 1, rest.len());
 }
 
-/// 在 `f1:ty1|f2:ty2...` 中找字段下标与类型，返回 `idx\x01ty`；未找到返回空串
+/// 在 `f1:ty1|f2:ty2...` 中找字段下标与类型，返回 `idx\x01ty`；未找到返回空串 | EN: find field index and type in `f1:ty1|f2:ty2...`, return `idx\x01ty`; empty string if not found
 fn field_info(fields: str, fname: str) -> str {
     let n: i64 = fields.len();
     let mut cur: i64 = 0;
@@ -2151,11 +2151,11 @@ fn field_info(fields: str, fname: str) -> str {
     return "";
 }
 
-/// 常量查找：返回 `类型\x01值种类\x01原始值`；未找到返回空串
+/// 常量查找：返回 `类型\x01值种类\x01原始值`；未找到返回空串 | EN: constant lookup: return `type\x01kind\x01raw value`; empty string if not found
 fn const_lookup(ctx: str, name: str) -> str {
     let r: str = ctx_rec(ctx.clone(), "C", name.clone());
     if r.len() == 0 { return ""; }
-    // C|名称|类型|种类|值 → 去掉前两段
+    // C|名称|类型|种类|值 → 去掉前两段 | EN: C|name|type|kind|value -> strip first two fields
     let p1: i64 = find_c(r.clone(), 124);
     let rest: str = __str_slice(r.clone(), p1 + 1, r.len());
     let p2: i64 = find_c(rest.clone(), 124);
@@ -2164,9 +2164,9 @@ fn const_lookup(ctx: str, name: str) -> str {
 }
 
 // ---------------------------------------------------------------------
-// 表达式：借用接收者、字段、下标、数组/结构体字面量、方法调用
+// 表达式：借用接收者、字段、下标、数组/结构体字面量、方法调用 | EN: expressions: borrow receivers, fields, indexing, array/struct literals, method calls
 // ---------------------------------------------------------------------
-/// 借用上下文求值：局部变量直接给槽位不产生代码（与种子 expr_borrowed 一致）
+/// 借用上下文求值：局部变量直接给槽位不产生代码（与种子 expr_borrowed 一致） | EN: evaluate in borrow context: locals return slot without code (matching seed expr_borrowed)
 fn expr_borrowed_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let l: str = lines[idx].clone();
     let tg: str = node_tag(l.clone());
@@ -2284,12 +2284,12 @@ fn expr_struct_lit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let fields: str = struct_fields(fns.clone(), path.clone());
     let dst: i64 = st_vreg(st.clone());
     st = st_new_temp(st.clone());
-    // 按结构体声明字段顺序装载（与种子 ordered 重排一致）
+    // 按结构体声明字段顺序装载（与种子 ordered 重排一致） | EN: load in struct declaration field order (matching seed ordered reordering)
     let mut ord: [i64] = [0];
     ord.pop();
     let mut fi: i64 = 0;
     while fi < nf {
-        // 找到第 fi 个声明的字段名
+        // 找到第 fi 个声明的字段名 | EN: find the field name of the fi-th declaration
         let fields_n: i64 = fields.len();
         let mut cur_f: i64 = 0;
         let mut start: i64 = 0;
@@ -2308,7 +2308,7 @@ fn expr_struct_lit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
             }
             ii = ii + 1;
         }
-        // 在初始化列表找该字段
+        // 在初始化列表找该字段 | EN: find this field in the initializer list
         let mut v: i64 = 0;
         let mut jj: i64 = 0;
         while jj < names.len() {
@@ -2328,12 +2328,12 @@ fn expr_struct_lit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     return pk4(body, st, __str_from_i64(dst), path.clone());
 }
 
-/// 接收者求值：局部变量取槽位不产码；其余走借用上下文
+/// 接收者求值：局部变量取槽位不产码；其余走借用上下文 | EN: receiver evaluation: locals use slot without code; others use borrow context
 fn expr_method_call(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let l: str = lines[idx].clone();
     let mname: str = attr(l.clone(), "name");
     let nargs: i64 = parse_dec(attr(l.clone(), "nargs"));
-    // 接收者节点在 idx+1
+    // 接收者节点在 idx+1 | EN: receiver node is at idx+1
     let rr: str = expr_borrowed_emit(lines, idx + 1, st0.clone(), fns.clone());
     let mut body: str = fld1(rr.clone());
     let mut st: str = fld2(rr.clone());
@@ -2341,7 +2341,7 @@ fn expr_method_call(lines: &[str], idx: i64, st0: str, fns: str) -> str {
     let rty_raw: str = fld4(rr.clone());
     if rty_raw.clone() == "ERR" { return rr.clone(); }
     let rty: str = strip_ref(rty_raw.clone());
-    // 实参节点起点
+    // 实参节点起点 | EN: argument node start
     let mut cur: i64 = child_end(lines, idx + 1);
     let mut avs: [i64] = [0];
     avs.pop();

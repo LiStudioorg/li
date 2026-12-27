@@ -1,14 +1,14 @@
-//! 语义分析：名称解析 → 类型检查 → 所有权/借用检查 → 不安全策略 → 生成 LIR。
+//! 语义分析：名称解析 → 类型检查 → 所有权/借用检查 → 不安全策略 → 生成 LIR。 | EN: Semantic analysis: name resolution -> type checking -> ownership/borrow checking -> unsafe policy -> LIR generation.
 //!
-//! M1 的所有权规则（默认开启，unsafe 块不会关闭这些检查）：
-//! 1. `str`、`[T]`、含所有字段的结构体是“所有权类型”，赋值、传参、返回、放入容器都会触发移动；
-//! 2. 变量被移动后不可再使用，但可变绑定可重新赋值恢复；
-//! 3. `&T` 为共享借用：`let r = &x;` 在 r 所在词法作用域结束前，禁止移动或修改 x；
-//! 4. `&T` 参数不转移所有权；`&expr` 仅允许借用局部变量、字段或数组元素。
-//! M1 暂不支持：可变借用 `&mut T`、返回借用、用户自定义泛型（见 todo.md）。
+//! M1 的所有权规则（默认开启，unsafe 块不会关闭这些检查）： | EN: M1 ownership rules (enabled by default; unsafe blocks do not disable these checks):
+//! 1. `str`、`[T]`、含所有字段的结构体是“所有权类型”，赋值、传参、返回、放入容器都会触发移动； | EN: 1. `str`, `[T]`, and structs with any fields are ownership types; assignment, argument passing, return, and container insertion move them;
+//! 2. 变量被移动后不可再使用，但可变绑定可重新赋值恢复； | EN: 2. A moved variable cannot be used again, but assigning to a mutable binding restores it;
+//! 3. `&T` 为共享借用：`let r = &x;` 在 r 所在词法作用域结束前，禁止移动或修改 x； | EN: 3. `&T` is a shared borrow: after `let r = &x;`, x cannot be moved or mutated until r's lexical scope ends;
+//! 4. `&T` 参数不转移所有权；`&expr` 仅允许借用局部变量、字段或数组元素。 | EN: 4. `&T` parameters do not transfer ownership; `&expr` may only borrow locals, fields, or array elements.
+//! M1 暂不支持：可变借用 `&mut T`、返回借用、用户自定义泛型（见 todo.md）。 | EN: M1 not yet supported: mutable borrows `&mut T`, returning borrows, user-defined generics (see todo.md).
 
 use crate::ast::*;
-use crate::bytecode::{builtin_unsafe_kind, Builtin};
+use crate::builtin::{builtin_unsafe_kind, Builtin};
 use crate::lir::*;
 use std::collections::{HashMap, HashSet};
 
@@ -45,11 +45,11 @@ impl std::fmt::Display for Diag {
 
 #[derive(Clone, Debug)]
 pub struct ModuleAst {
-    /// 规范模块路径，例如 ["core","base"] 或 ["core","base","shape"]；二进制根模块为 ["main"]
+    /// 规范模块路径，例如 ["core","base"] 或 ["core","base","shape"]；二进制根模块为 ["main"] | EN: Canonical module path, e.g. ["core","base"] or ["core","base","shape"]; binary root module is ["main"]
     pub path: Vec<String>,
-    /// 所属包根模块路径（子模块为其包根，测试文件为被测包根）
+    /// 所属包根模块路径（子模块为其包根，测试文件为被测包根） | EN: Owning package root module path (package root for submodules, tested package root for test files)
     pub root: Vec<String>,
-    /// 展示用文件路径（相对工程根）
+    /// 展示用文件路径（相对工程根） | EN: Display file path (relative to project root)
     pub file: String,
     pub ast: Program,
 }
@@ -61,11 +61,11 @@ pub struct SemaOptions {
     pub target_arch: String,
     pub features: Vec<String>,
     pub test_build: bool,
-    /// 库构建模式：允许没有入口函数
+    /// 库构建模式：允许没有入口函数 | EN: Library build mode: entry function may be absent
     pub lib_mode: bool,
-    /// 已登记的公开不安全函数规范符号集合
+    /// 已登记的公开不安全函数规范符号集合 | EN: Set of canonical symbols of registered public unsafe functions
     pub unsafe_registry: HashSet<String>,
-    /// 隐式别名：包末段名 → 包根模块路径（便于测试文件与同包代码引用自身）
+    /// 隐式别名：包末段名 → 包根模块路径（便于测试文件与同包代码引用自身） | EN: Implicit alias: package leaf name -> package root module path (for test files and same-package self references)
     pub implicit_alias: Option<(String, Vec<String>)>,
 }
 
@@ -84,13 +84,13 @@ pub struct FnSig {
     pub param_names: Vec<String>,
     pub decl: FnDecl,
     pub module_key: String,
-    /// impl 内方法的 self 接收者（普通函数为 None）
+    /// impl 内方法的 self 接收者（普通函数为 None） | EN: self receiver of an impl method (None for plain functions)
     pub self_kind: Option<SelfKind>,
-    /// impl 所属类型规范名（普通函数为 None）
+    /// impl 所属类型规范名（普通函数为 None） | EN: Canonical type name owning the impl (None for plain functions)
     pub impl_type: Option<String>,
 }
 
-/// 枚举定义（M2：无负载变体 → 连续 i64 tag；带负载变体在收集阶段如实拒绝）
+/// 枚举定义（M2：无负载变体 → 连续 i64 tag；带负载变体在收集阶段如实拒绝） | EN: Enum definitions (M2: payload-free variants -> consecutive i64 tags; payload variants rejected truthfully during collection)
 #[derive(Clone, Debug)]
 struct EnumDef {
     variants: Vec<(String, i64)>,
@@ -107,9 +107,9 @@ struct Tables {
     mod_root: HashMap<String, Vec<String>>,
     mod_exists: HashSet<String>,
     mod_keys: Vec<String>,
-    /// 已求值的常量项：规范名 `模块::常量` → (类型, 常量值)（M2）
+    /// 已求值的常量项：规范名 `模块::常量` → (类型, 常量值)（M2） | EN: Evaluated constant items: canonical name `module::CONST` -> (type, value) (M2)
     consts: HashMap<String, (Ty, ConstVal)>,
-    /// 方法/关联函数索引：类型规范名 → (方法名 → 符号)（M2）
+    /// 方法/关联函数索引：类型规范名 → (方法名 → 符号)（M2） | EN: Method/associated-function index: canonical type name -> (method name -> symbol) (M2)
     methods: HashMap<String, HashMap<String, String>>,
 }
 
@@ -122,7 +122,7 @@ impl Tables {
         self.mod_root.get(module_key).cloned().unwrap_or_else(|| vec!["main".into()])
     }
 
-    /// 解析限定模块段 → 规范模块键
+    /// 解析限定模块段 → 规范模块键 | EN: Resolve qualified module segment -> canonical module key
     fn resolve_module(&self, cur_mod: &str, segs: &[String]) -> Option<String> {
         if segs.is_empty() {
             return if self.mod_exists.contains(cur_mod) { Some(cur_mod.to_string()) } else { None };
@@ -136,7 +136,7 @@ impl Tables {
                 return if self.mod_exists.contains(&k) { Some(k) } else { None };
             }
         }
-        // 当前模块下的子模块（仅第一段）
+        // 当前模块下的子模块（仅第一段） | EN: Submodules under the current module (first segment only)
         if segs.len() == 1 {
             let mut p: Vec<String> = cur_mod.split("::").map(|s| s.to_string()).collect();
             p.push(first.clone());
@@ -144,7 +144,7 @@ impl Tables {
             if self.mod_exists.contains(&k) {
                 return Some(k);
             }
-            // 包根下的同级/根模块
+            // 包根下的同级/根模块 | EN: Sibling/root modules under the package root
             let mut rp = self.root_of(cur_mod);
             rp.push(first.clone());
             let rk = mkey(&rp);
@@ -230,7 +230,7 @@ impl Tables {
         }
     }
 
-    /// 解析常量引用：同模块 → 包根 → `别名::路径`（M2）
+    /// 解析常量引用：同模块 → 包根 → `别名::路径`（M2） | EN: Resolve constant reference: same module -> package root -> `alias::path` (M2)
     fn resolve_const(&self, cur_mod: &str, path: &[String]) -> Option<(Ty, ConstVal)> {
         if path.is_empty() {
             return None;
@@ -315,8 +315,8 @@ fn cfg_enabled(attrs: &[Attr], opts: &SemaOptions) -> bool {
     true
 }
 
-/// 常量表达式求值（M2 `const`）：支持字面量、引用其他常量、一元/二元运算、类型转换。
-/// 返回 (类型, 常量值)；错误返回 (行号, 中文诊断)。
+/// 常量表达式求值（M2 `const`）：支持字面量、引用其他常量、一元/二元运算、类型转换。 | EN: Constant expression evaluation (M2 `const`): literals, references to other constants, unary/binary ops, casts.
+/// 返回 (类型, 常量值)；错误返回 (行号, 中文诊断)。 | EN: Return (type, constant value); on error return (line number, Chinese diagnostic).
 fn eval_const_expr(e: &Expr, cur_mod: &str, t: &Tables) -> Result<(Ty, ConstVal), (u32, String)> {
     let line = e.line;
     let err = |msg: String| (line, msg);
@@ -362,7 +362,7 @@ fn eval_const_expr(e: &Expr, cur_mod: &str, t: &Tables) -> Result<(Ty, ConstVal)
     }
 }
 
-/// 常量二元运算（整数溢出采用回绕语义，与运行时 i64 算术一致；除零/移位为常量期错误）
+/// 常量二元运算（整数溢出采用回绕语义，与运行时 i64 算术一致；除零/移位为常量期错误） | EN: Constant binary operations (integer overflow wraps like runtime i64 arithmetic; division by zero/shift errors are compile-time errors)
 fn eval_const_bin(op: BinOp, l: ConstVal, r: ConstVal) -> Result<(Ty, ConstVal), String> {
     let m = "常量二元运算类型不匹配".to_string();
     match (op, l, r) {
@@ -454,7 +454,7 @@ pub fn builtin_ty_sig(id: Builtin) -> (Vec<Ty>, Ty) {
     }
 }
 
-/// 语义分析入口
+/// 语义分析入口 | EN: Semantic analysis entry point
 pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgram, Vec<Diag>> {
     let mut errors: Vec<Diag> = Vec::new();
     let mut tables = Tables {
@@ -477,7 +477,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
         tables.mod_keys.push(k);
     }
 
-    // 1. 处理 use 别名
+    // 1. 处理 use 别名 | EN: 1. Process use aliases
     for m in &modules {
         let cur = mkey(&m.path);
         let amap = tables.aliases.entry(cur.clone()).or_default();
@@ -516,10 +516,10 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
         }
     }
 
-    // 2. 收集结构体名称（先注册再解析字段类型，支持跨库引用）
+    // 2. 收集结构体名称（先注册再解析字段类型，支持跨库引用） | EN: 2. Collect struct names (register first, then resolve field types; supports cross-library references)
     let mut struct_defs: Vec<(String, String, String, StructDecl)> = Vec::new(); // (canon, file, module_key, decl)
     let mut enum_defs: Vec<(String, String, String, EnumDecl)> = Vec::new(); // (canon, file, module_key, decl)
-    // 2.0 先登记枚举规范名（结构体字段可以引用枚举，故须在字段类型解析前入表）
+    // 2.0 先登记枚举规范名（结构体字段可以引用枚举，故须在字段类型解析前入表） | EN: 2.0 Register canonical enum names first (struct fields may reference enums, so they must enter the table before field type resolution)
     for m in &modules {
         let cur = mkey(&m.path);
         for item in &m.ast.items {
@@ -553,7 +553,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
             }
         }
     }
-    // 解析字段类型
+    // 解析字段类型 | EN: Resolve field type
     for (canon, file, cur, sd) in &struct_defs {
         let idx = tables.struct_idx[canon];
         let mut fields = Vec::new();
@@ -580,7 +580,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
         }
         tables.structs[idx].fields = fields;
     }
-    // 2.6 解析枚举变体与负载类型（M2：仅支持无负载变体，带负载变体如实拒绝）
+    // 2.6 解析枚举变体与负载类型（M2：仅支持无负载变体，带负载变体如实拒绝） | EN: 2.6 Resolve enum variants and payload types (M2: payload-free variants only; reject payload variants truthfully)
     for (canon, file, cur, ed) in &enum_defs {
         if ed.variants.is_empty() {
             errors.push(Diag { file: file.clone(), line: ed.line, msg: format!("枚举 `{}` 至少需要一个变体", canon) });
@@ -609,7 +609,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
         tables.enums.insert(canon.clone(), EnumDef { variants, payloads });
     }
 
-    // 3. 收集函数签名
+    // 3. 收集函数签名 | EN: 3. Collect function signatures
     for m in &modules {
         let cur = mkey(&m.path);
         for item in &m.ast.items {
@@ -701,7 +701,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
             }
         }
     }
-    // 3.2 收集 impl 块内的方法与关联函数（M2）
+    // 3.2 收集 impl 块内的方法与关联函数（M2） | EN: 3.2 Collect methods and associated functions in impl blocks (M2)
     let mut impl_entries: Vec<(String, String, String, ImplDecl)> = Vec::new();
     for m in &modules {
         let cur = mkey(&m.path);
@@ -826,7 +826,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
             );
         }
     }
-    // 3.5 收集并求值常量项（M2 `const`）
+    // 3.5 收集并求值常量项（M2 `const`） | EN: 3.5 Collect and evaluate constant items (M2 `const`)
     let mut pending_consts: Vec<(String, String, String, ConstDecl)> = Vec::new();
     for m in &modules {
         let cur = mkey(&m.path);
@@ -841,7 +841,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
             }
         }
     }
-    // 固定点迭代：允许常量互相引用（不依赖定义顺序），循环依赖在收敛后报错
+    // 固定点迭代：允许常量互相引用（不依赖定义顺序），循环依赖在收敛后报错 | EN: Fixed-point iteration: allow constants to reference each other regardless of definition order; report cycles after convergence fails
     loop {
         let mut progressed = false;
         let mut rest: Vec<(String, String, String, ConstDecl)> = Vec::new();
@@ -895,7 +895,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
         return Err(errors);
     }
 
-    // 4. 逐函数检查函数体并生成 LIR
+    // 4. 逐函数检查函数体并生成 LIR | EN: 4. Check each function body and generate LIR
     let mut funcs: Vec<LirFunc> = Vec::new();
     let mut audits: Vec<UnsafeEntry> = Vec::new();
     let mut warnings: Vec<String> = Vec::new();
@@ -919,7 +919,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
         return Err(errors);
     }
 
-    // 5. 确定入口
+    // 5. 确定入口 | EN: 5. Determine the entry point
     let mut entry = None;
     let main_key = mkey(&["main".to_string()]);
     let main_sym = format!("{}::main", main_key);
@@ -956,7 +956,7 @@ pub fn check(modules: Vec<ModuleAst>, opts: &SemaOptions) -> Result<CheckedProgr
     })
 }
 
-// ============================ 单函数检查与降级 ============================
+// ============================ 单函数检查与降级 ============================ | EN: per-function checking and lowering
 
 struct LocalVar {
     name: String,
@@ -965,9 +965,9 @@ struct LocalVar {
     vreg: VReg,
     moved: bool,
     depth: u32,
-    #[allow(dead_code)] // 参数标记保留用于后续借用/移动诊断扩展
+    #[allow(dead_code)] // 参数标记保留用于后续借用/移动诊断扩展 | EN: Parameter flags retained for future borrow/move diagnostics
     is_param: bool,
-    /// 若该局部是 `let r = &mut x;` 的可变借用绑定，记录源局部下标（用于 `*r` 读/写静态解析）
+    /// 若该局部是 `let r = &mut x;` 的可变借用绑定，记录源局部下标（用于 `*r` 读/写静态解析） | EN: If the local is a mutable-borrow binding `let r = &mut x;`, record the source local index (for static `*r` read/write resolution)
     ref_source: Option<usize>,
 }
 
@@ -975,7 +975,7 @@ struct Loan {
     source: usize,
     borrower: usize,
     depth: u32,
-    /// 是否为独占可变借用（`&mut`）
+    /// 是否为独占可变借用（`&mut`） | EN: Whether this is an exclusive mutable borrow (`&mut`)
     mutable: bool,
 }
 
@@ -1046,7 +1046,7 @@ impl<'a> FnChecker<'a> {
         Diag { file: self.file.clone(), line, msg: msg.into() }
     }
 
-    /// 把常量值装载到新的虚拟寄存器（M2 `const` 内联展开，每次使用都独立装载，str 常量可安全重复使用）
+    /// 把常量值装载到新的虚拟寄存器（M2 `const` 内联展开，每次使用都独立装载，str 常量可安全重复使用） | EN: Load a constant value into a fresh vreg (M2 `const` inline expansion; each use loads independently so str constants can be reused safely)
     fn emit_const_val(&mut self, ty: Ty, val: ConstVal) -> Val {
         let dst = self.temp();
         self.emit(LInst::Const { dst, val });
@@ -1091,7 +1091,7 @@ impl<'a> FnChecker<'a> {
         self.loans.retain(|l| l.borrower < n && l.source < n);
     }
 
-    /// 若 local 正被有效借用则报错（借用作用域 = 借用者所在词法作用域）
+    /// 若 local 正被有效借用则报错（借用作用域 = 借用者所在词法作用域） | EN: Error if local is actively borrowed (borrow scope = lexical scope of the borrower)
     fn check_not_borrowed(&self, idx: usize, line: u32, action: &str) -> Result<(), Diag> {
         if let Some(l) = self.loans.iter().find(|l| l.source == idx) {
             return Err(self.err(
@@ -1105,7 +1105,7 @@ impl<'a> FnChecker<'a> {
         Ok(())
     }
 
-    /// 若 local 正被独占可变借用则报错（可变借用期间禁止直接读/写源变量）
+    /// 若 local 正被独占可变借用则报错（可变借用期间禁止直接读/写源变量） | EN: Error if local is under an active exclusive mutable borrow (source cannot be directly read/written while borrowed mutably)
     fn check_not_mut_borrowed(&self, idx: usize, line: u32, action: &str) -> Result<(), Diag> {
         if let Some(l) = self.loans.iter().find(|l| l.source == idx && l.mutable) {
             return Err(self.err(
@@ -1119,7 +1119,7 @@ impl<'a> FnChecker<'a> {
         Ok(())
     }
 
-    /// 共享借用 `&x` 的源检查：可变借用存活期间禁止再取共享借用
+    /// 共享借用 `&x` 的源检查：可变借用存活期间禁止再取共享借用 | EN: Source check for shared borrow `&x`: taking another shared borrow while a mutable borrow is live is forbidden
     fn check_share_borrow_allowed(&self, idx: usize, line: u32) -> Result<(), Diag> {
         if let Some(l) = self.loans.iter().find(|l| l.source == idx && l.mutable) {
             return Err(self.err(
@@ -1133,7 +1133,7 @@ impl<'a> FnChecker<'a> {
         Ok(())
     }
 
-    /// 可变借用 `&mut x` 的源检查：要求 let mut、未移动、当前没有任何活跃借用
+    /// 可变借用 `&mut x` 的源检查：要求 let mut、未移动、当前没有任何活跃借用 | EN: Source check for mutable borrow `&mut x`: requires let mut, not moved, and no active borrows
     fn check_mut_borrow_allowed(&self, idx: usize, line: u32, action: &str) -> Result<(), Diag> {
         let name = &self.locals[idx].name;
         if self.locals[idx].moved {
@@ -1158,7 +1158,7 @@ impl<'a> FnChecker<'a> {
         Ok(())
     }
 
-    /// 移动状态快照与恢复（M2：分支敏感移动分析）
+    /// 移动状态快照与恢复（M2：分支敏感移动分析） | EN: Move-state snapshot and restore (M2: branch-sensitive move analysis)
     fn snapshot_moved(&self) -> Vec<bool> {
         self.locals.iter().map(|l| l.moved).collect()
     }
@@ -1169,7 +1169,7 @@ impl<'a> FnChecker<'a> {
         }
     }
 
-    /// 合并多个非终结分支的移动状态（保守并集：任一分支移动即标记移动）
+    /// 合并多个非终结分支的移动状态（保守并集：任一分支移动即标记移动） | EN: Merge move states of multiple non-terminating branches (conservative union: moved in any branch means moved)
     fn merge_moved_union(&mut self, states: &[Vec<bool>]) {
         if states.is_empty() {
             return;
@@ -1184,7 +1184,7 @@ impl<'a> FnChecker<'a> {
     }
 
     fn check_body(&mut self) -> Result<FnOut, Diag> {
-        // 参数占用 vreg 0..n
+        // 参数占用 vreg 0..n | EN: Parameters occupy vreg 0..n
         for (i, t) in self.sig.params.iter().enumerate() {
             let v = self.next_vreg;
             self.next_vreg += 1;
@@ -1266,7 +1266,7 @@ impl<'a> FnChecker<'a> {
                     Some(te) => Some(self.t.resolve_type(&self.module, te).map_err(|e| self.err(*line, e))?),
                     None => None,
                 };
-                // 借用绑定：`let r = &x;` / `let r: &T = &x;`
+                // 借用绑定：`let r = &x;` / `let r: &T = &x;` | EN: borrow binding: `let r = &x;` / `let r: &T = &x;`
                 if let ExprKind::Ref(inner) = &init.kind {
                     let v = self.lower_ref_operand(inner)?;
                     if matches!(v.ty, Ty::Ref(_) | Ty::RefMut(_)) {
@@ -1283,7 +1283,7 @@ impl<'a> FnChecker<'a> {
                     }
                     let dst = self.temp();
                     self.emit(LInst::Copy { dst, src: v.vreg });
-                    // 记录借用：源必须是局部变量
+                    // 记录借用：源必须是局部变量 | EN: Record borrow: source must be a local variable
                     let source_idx = match &inner.kind {
                         ExprKind::Ident(n) => self.find_local(n),
                         _ => None,
@@ -1303,7 +1303,7 @@ impl<'a> FnChecker<'a> {
                     }
                     return Ok(());
                 }
-                // 可变借用绑定：`let r = &mut x;`（M2：独占借用，仅支持直接借用可变局部变量）
+                // 可变借用绑定：`let r = &mut x;`（M2：独占借用，仅支持直接借用可变局部变量） | EN: Mutable borrow binding: `let r = &mut x;` (M2: exclusive borrow, only direct borrow of mutable locals)
                 if let ExprKind::RefMut(inner) = &init.kind {
                     let src_idx = match &inner.kind {
                         ExprKind::Ident(n) => self
@@ -1375,7 +1375,7 @@ impl<'a> FnChecker<'a> {
         }
     }
 
-    /// `for x in 数组 { ... }`（移动数组进入循环，按索引遍历）与 `for i in a..b { ... }`（左闭右开）
+    /// `for x in 数组 { ... }`（移动数组进入循环，按索引遍历）与 `for i in a..b { ... }`（左闭右开） | EN: `for x in array { ... }` (moves array into loop, iterates by index) and `for i in a..b { ... }` (half-open range)
     fn for_stmt(&mut self, var: &str, iterable: &Expr, body: &Block, line: u32) -> Result<(), Diag> {
         if let ExprKind::Range(se, ee) = &iterable.kind {
             let sv = self.expr(se)?;
@@ -1573,7 +1573,7 @@ impl<'a> FnChecker<'a> {
                 Ok(())
             }
             ExprKind::Deref(inner) => {
-                // `*r = v` / `*r += v`：仅支持函数内 `let r = &mut x;` 的局部可变借用，静态解析到源局部变量写回
+                // `*r = v` / `*r += v`：仅支持函数内 `let r = &mut x;` 的局部可变借用，静态解析到源局部变量写回 | EN: `*r = v` / `*r += v`: only local mutable borrows from `let r = &mut x;` inside a function, statically resolved and written back to the source local
                 let ridx = match &inner.kind {
                     ExprKind::Ident(n) => self.find_local(n),
                     _ => None,
@@ -1703,7 +1703,7 @@ impl<'a> FnChecker<'a> {
             }
             ExprKind::Ident(name) => {
                 let Some(idx) = self.find_local(name) else {
-                    // M2：局部变量未命中时尝试解析常量项
+                    // M2：局部变量未命中时尝试解析常量项 | EN: M2: when a local variable is not found, try resolving a constant item
                     if let Some((ty, val)) = self.t.resolve_const(&self.module, &[name.clone()]) {
                         return Ok(self.emit_const_val(ty, val));
                     }
@@ -1723,11 +1723,11 @@ impl<'a> FnChecker<'a> {
                 Ok(Val { vreg, ty })
             }
             ExprKind::Path(p) => {
-                // M2：`模块别名::常量名` 作为值使用
+                // M2：`模块别名::常量名` 作为值使用 | EN: M2: `module_alias::CONST_NAME` used as a value
                 if let Some((ty, val)) = self.t.resolve_const(&self.module, p) {
                     return Ok(self.emit_const_val(ty, val));
                 }
-                // M2：`枚举::变体` 求值为 i64 tag 常量（Enum 类型）
+                // M2：`枚举::变体` 求值为 i64 tag 常量（Enum 类型） | EN: M2: `Enum::Variant` evaluates to an i64 tag constant (Enum type)
                 if let Some((canon, tag)) = self.resolve_enum_variant(&self.module, p, line)? {
                     let dst = self.temp();
                     self.emit(LInst::Const { dst, val: ConstVal::I64(tag) });
@@ -1883,7 +1883,7 @@ impl<'a> FnChecker<'a> {
                 self.emit(LInst::JumpIfFalse { cond: cv.vreg, target: end_l });
                 self.loop_stack.push(LoopCtx { break_label: end_l, continue_label: cond_l, break_used: true });
                 self.terminated = false;
-                // 分支敏感移动分析：循环可能执行 0 次或多次 → 循环前后状态取并集
+                // 分支敏感移动分析：循环可能执行 0 次或多次 → 循环前后状态取并集 | EN: Branch-sensitive move analysis: a loop may run zero or more times -> union states before and after the loop
                 let pre = self.snapshot_moved();
                 self.block(body)?;
                 let post = self.snapshot_moved();
@@ -1914,7 +1914,7 @@ impl<'a> FnChecker<'a> {
                     self.emit(LInst::Label(end_l));
                     self.terminated = false;
                 } else {
-                    // `loop` 没有 break：其后代码不可达
+                    // `loop` 没有 break：其后代码不可达 | EN: `loop` with no break: code after it is unreachable
                     self.terminated = true;
                 }
                 Ok(Val { vreg: 0, ty: Ty::Unit })
@@ -1951,7 +1951,7 @@ impl<'a> FnChecker<'a> {
                             ));
                         }
                         if v.ty == Ty::Never {
-                            // 例如 return __panic(...)：被调表达式已终止
+                            // 例如 return __panic(...)：被调表达式已终止 | EN: e.g. return __panic(...): the callee expression has already terminated
                         } else {
                             self.emit(LInst::Return(Some(v.vreg)));
                         }
@@ -2005,18 +2005,18 @@ impl<'a> FnChecker<'a> {
                 res
             }
             ExprKind::Ref(inner) => {
-                // 函数实参等临时借用上下文中的 &expr
+                // 函数实参等临时借用上下文中的 &expr | EN: `&expr` in temporary borrow contexts such as function arguments
                 let v = self.lower_ref_operand(inner)?;
                 Ok(Val { vreg: v.vreg, ty: Ty::Ref(Box::new(v.ty)) })
             }
             ExprKind::RefMut(inner) => {
-                // 函数实参等临时可变借用上下文中的 &mut expr
+                // 函数实参等临时可变借用上下文中的 &mut expr | EN: `&mut expr` in temporary mutable borrow contexts such as function arguments
                 let v = self.lower_mut_ref_operand(inner)?;
                 Ok(Val { vreg: v.vreg, ty: Ty::RefMut(Box::new(v.ty)) })
             }
             ExprKind::Deref(inner) => {
-                // 解引用：r: &T / &mut T 读作 T（仅数值/布尔/字符串；数组、结构体请直接用引用访问方法/字段）
-                // 局部可变借用绑定 `let r = &mut x;` 的 `*r` 读取源变量当前值（而不是借用时的快照）
+                // 解引用：r: &T / &mut T 读作 T（仅数值/布尔/字符串；数组、结构体请直接用引用访问方法/字段） | EN: Dereference: r: &T / &mut T reads as T (numbers/bool/strings only; access arrays and structs through reference methods/fields)
+                // 局部可变借用绑定 `let r = &mut x;` 的 `*r` 读取源变量当前值（而不是借用时的快照） | EN: Reading `*r` from local mutable-borrow binding `let r = &mut x;` reads the source variable's current value (not a snapshot at borrow time)
                 if let ExprKind::Ident(n) = &inner.kind {
                     if let Some(ridx) = self.find_local(n) {
                         if let Some(src_idx) = self.locals[ridx].ref_source {
@@ -2054,15 +2054,15 @@ impl<'a> FnChecker<'a> {
         }
     }
 
-    #[allow(dead_code)] // 供后续数值转换降级复用
+    #[allow(dead_code)] // 供后续数值转换降级复用 | EN: reused by subsequent numeric-conversion lowering
     fn emit_cast(&mut self, dst: VReg, src: VReg, to_f64: bool) {
-        // LIR 用 Un 表达转换，具体由字节码编码特殊处理：这里用 Builtin 之外的专用方式——
-        // 为了保持 LIR 简单，使用 LInst::Cast。
+        // LIR 用 Un 表达转换，具体由原生降级阶段处理：这里用 Builtin 之外的专用方式—— | EN: LIR uses Un for conversions, handled by native lowering; here use a dedicated path outside Builtin —
+        // 为了保持 LIR 简单，使用 LInst::Cast。 | EN: Use LInst::Cast to keep LIR simple.
         self.insts.push(LInst::Cast { dst, src, to_f64 });
     }
 
     fn binary(&mut self, op: BinOp, l: &Expr, r: &Expr, line: u32) -> Result<Val, Diag> {
-        // 短路逻辑
+        // 短路逻辑 | EN: Short-circuit logic
         if matches!(op, BinOp::And | BinOp::Or) {
             let lv = self.expr(l)?;
             self.expect_bool(&lv, line)?;
@@ -2154,10 +2154,10 @@ impl<'a> FnChecker<'a> {
         let l_else = self.label();
         let l_end = self.label();
         self.emit(LInst::JumpIfFalse { cond: cv.vreg, target: l_else });
-        // 分支敏感移动分析（M2）：两分支各自从同一入口状态推导（快照恢复），终结分支不参与合并
+        // 分支敏感移动分析（M2）：两分支各自从同一入口状态推导（快照恢复），终结分支不参与合并 | EN: Branch-sensitive move analysis (M2): both branches derive from the same entry state (snapshot restore); terminating arms do not merge
         let snap = self.snapshot_moved();
 
-        // then 分支
+        // then 分支 | EN: then arm
         self.terminated = false;
         let then_val = self.block(then_branch)?;
         let then_term = self.terminated;
@@ -2169,7 +2169,7 @@ impl<'a> FnChecker<'a> {
             self.emit(LInst::Jump(l_end));
         }
 
-        // else 分支（从入口快照重新出发，避免 then 分支的移动状态泄漏到 else）
+        // else 分支（从入口快照重新出发，避免 then 分支的移动状态泄漏到 else） | EN: else arm (restart from entry snapshot so move state from the then arm does not leak into else)
         self.restore_moved(&snap);
         self.terminated = false;
         self.emit(LInst::Label(l_else));
@@ -2182,7 +2182,7 @@ impl<'a> FnChecker<'a> {
         if !else_term && else_val.ty != Ty::Unit {
             self.emit(LInst::Copy { dst, src: else_val.vreg });
         }
-        // 汇合：终结分支的移动状态不影响后续；否则取并集（保守：任一分支移动即视为已移动）
+        // 汇合：终结分支的移动状态不影响后续；否则取并集（保守：任一分支移动即视为已移动） | EN: Merge: move state from terminating arms does not affect subsequent code; otherwise union (conservative: moved in any arm counts as moved)
         if then_term && !else_term {
             self.restore_moved(&else_moved);
         } else if else_term && !then_term {
@@ -2192,7 +2192,7 @@ impl<'a> FnChecker<'a> {
             self.restore_moved(&merged);
         }
 
-        // 统一结果类型
+        // 统一结果类型 | EN: Unified result type
         let result_ty = if else_branch.is_none() {
             if then_val.ty != Ty::Unit && then_val.ty != Ty::Never {
                 return Err(self.err(
@@ -2227,7 +2227,7 @@ impl<'a> FnChecker<'a> {
         }
     }
 
-    /// 解析 `枚举路径::变体`：路径前缀必须解析为已声明枚举；返回 (枚举规范名, tag)
+    /// 解析 `枚举路径::变体`：路径前缀必须解析为已声明枚举；返回 (枚举规范名, tag) | EN: Resolve `enum_path::variant`: prefix must resolve to a declared enum; returns (canonical enum name, tag)
     fn resolve_enum_variant(&self, cur_mod: &str, path: &[String], line: u32) -> Result<Option<(String, i64)>, Diag> {
         if path.len() < 2 {
             return Ok(None);
@@ -2251,7 +2251,7 @@ impl<'a> FnChecker<'a> {
         Err(self.err(line, format!("未知变体 `{}`：枚举 `{}` 没有该变体", vname, enum_canon)))
     }
 
-    /// 字节码/原生通用的模式条件：把单个模式降级为布尔 vreg 比较（仅供非兜底分支使用）
+    /// 各原生后端通用的模式条件：把单个模式降级为布尔 vreg 比较（仅供非兜底分支使用） | EN: Pattern condition shared by all native backends: lower one pattern to boolean vreg comparisons (for non-wildcard arms only)
     fn pattern_cond(&mut self, pat: &Pattern, sv: VReg, sty: &Ty, line: u32) -> Result<Val, Diag> {
         let dst = self.temp();
         match pat {
@@ -2285,8 +2285,8 @@ impl<'a> FnChecker<'a> {
         Ok(Val { vreg: dst, ty: Ty::Bool })
     }
 
-    /// `match` 降级（M2）：scrutinee 只求值一次 → 逐分支比较链（if/else 等价物）→ 汇合结果。
-    /// 仅使用 Const/Copy/Bin/JumpIfTrue/Jump/Label，因此 VM、AArch64、x86-64 三后端天然可用。
+    /// `match` 降级（M2）：scrutinee 只求值一次 → 逐分支比较链（if/else 等价物）→ 汇合结果。 | EN: `match` lowering (M2): evaluate scrutinee once -> compare chain per arm (if/else equivalent) -> merge result.
+    /// 仅使用 Const/Copy/Bin/JumpIfTrue/Jump/Label，因此 AArch64 与 x86-64 原生后端天然可用。 | EN: Uses only Const/Copy/Bin/JumpIfTrue/Jump/Label, so both native backends (AArch64 and x86-64) can consume it directly.
     fn match_expr(&mut self, scrutinee: &Expr, arms: &[MatchArm], line: u32) -> Result<Val, Diag> {
         if arms.is_empty() {
             return Err(self.err(line, "match 至少需要一个分支"));
@@ -2301,7 +2301,7 @@ impl<'a> FnChecker<'a> {
             _ => None,
         };
 
-        // ---------- 静态检查：模式合法性 / 重复分支 / 未知变体 / 穷尽性 / 不可达分支 ----------
+        // ---------- 静态检查：模式合法性 / 重复分支 / 未知变体 / 穷尽性 / 不可达分支 ---------- | EN: static checks: pattern validity / duplicate arms / unknown variants / exhaustiveness / unreachable arms
         let mut covered: HashSet<String> = HashSet::new();
         let mut lit_covered: HashSet<String> = HashSet::new();
         let mut has_catch_all = false;
@@ -2389,7 +2389,7 @@ impl<'a> FnChecker<'a> {
                     }
                 }
                 Ty::Bool => {
-                    // bool 的 true/false 字面量同时覆盖即视为穷尽
+                    // bool 的 true/false 字面量同时覆盖即视为穷尽 | EN: Covering both true/false bool literals counts as exhaustive
                     if !(lit_covered.contains("b:true") && lit_covered.contains("b:false")) {
                         return Err(self.err(line, "match 非穷尽：bool 类型需要同时覆盖 true 与 false，或使用通配 `_`"));
                     }
@@ -2403,7 +2403,7 @@ impl<'a> FnChecker<'a> {
             }
         }
 
-        // ---------- 计算每个分支是否可无条件进入（兜底或补全了剩余全部变体） ----------
+        // ---------- 计算每个分支是否可无条件进入（兜底或补全了剩余全部变体） ---------- | EN: compute whether each arm is unconditionally reachable (wildcard or covers all remaining variants)
         let total_variants = enum_name.as_ref().map(|c| self.t.enums[c].variants.len());
         let mut uncond = vec![false; arms.len()];
         let mut reachable = vec![true; arms.len()];
@@ -2430,7 +2430,7 @@ impl<'a> FnChecker<'a> {
             }
         }
 
-        // ---------- 降级 ----------
+        // ---------- 降级 ---------- | EN: lowering
         let dst = self.temp();
         let l_end = self.label();
         let mut result_ty: Option<Ty> = None;
@@ -2506,7 +2506,7 @@ impl<'a> FnChecker<'a> {
             return Ok(Val { vreg: dst, ty: Ty::Never });
         }
         let rty = result_ty.unwrap_or(Ty::Unit);
-        // 验证器要求：对 Unit 结果的 match，dst 可能未被写入——仍返回 Unit 占位 vreg
+        // 验证器要求：对 Unit 结果的 match，dst 可能未被写入——仍返回 Unit 占位 vreg | EN: Validator requirement: match on Unit result may leave dst unwritten — still return a Unit placeholder vreg
         Ok(Val { vreg: dst, ty: rty })
     }
 
@@ -2514,7 +2514,7 @@ impl<'a> FnChecker<'a> {
         match &e.kind {
             ExprKind::Ident(name) => {
                 let Some(idx) = self.find_local(name) else {
-                    // M2：常量值可作为内置原语的借用实参（例如 `__println(TAG)`）
+                    // M2：常量值可作为内置原语的借用实参（例如 `__println(TAG)`） | EN: M2: constant values can be borrowed arguments to built-in primitives (e.g. `__println(TAG)`)
                     if let Some((ty, val)) = self.t.resolve_const(&self.module, &[name.clone()]) {
                         return Ok(self.emit_const_val(ty, val));
                     }
@@ -2568,7 +2568,7 @@ impl<'a> FnChecker<'a> {
             .ok_or_else(|| self.err(line, format!("结构体 `{}` 没有字段 `{}`", sty, fname)))?;
         let dst = self.temp();
         self.emit(LInst::FieldGet { dst, st: bv.vreg, sty: sty.clone(), idx: fidx });
-        // 非复制字段以只读借用形式暴露，避免从结构体中意外移出
+        // 非复制字段以只读借用形式暴露，避免从结构体中意外移出 | EN: Non-copy fields are exposed as read-only borrows to avoid accidentally moving out of a struct
         let rty = if fty.is_copy() { fty } else { Ty::Ref(Box::new(fty)) };
         Ok(Val { vreg: dst, ty: rty })
     }
@@ -2588,7 +2588,7 @@ impl<'a> FnChecker<'a> {
                 Ok(Val { vreg: self.locals[idx].vreg, ty: self.locals[idx].ty.clone() })
             }
             ExprKind::Field(..) | ExprKind::Index(..) => {
-                // 字段/元素借用：返回其“底层类型”（非 Ref 包装）
+                // 字段/元素借用：返回其“底层类型”（非 Ref 包装） | EN: Field/element borrow: return its underlying type (not the Ref wrapper)
                 let v = self.expr_borrowed(inner)?;
                 let ty = match v.ty {
                     Ty::Ref(t) | Ty::RefMut(t) => *t,
@@ -2600,7 +2600,7 @@ impl<'a> FnChecker<'a> {
         }
     }
 
-    /// 可变借用操作数（`&mut x` 作为实参等临时借用）：仅允许直接借用 let mut 局部变量，且当前无任何活跃借用
+    /// 可变借用操作数（`&mut x` 作为实参等临时借用）：仅允许直接借用 let mut 局部变量，且当前无任何活跃借用 | EN: Mutable-borrow operand (`&mut x` as an argument or other temporary borrow): only direct borrow of a let mut local with no active borrows
     fn lower_mut_ref_operand(&mut self, inner: &Expr) -> Result<Val, Diag> {
         match &inner.kind {
             ExprKind::Ident(name) => {
@@ -2621,7 +2621,7 @@ impl<'a> FnChecker<'a> {
     }
 
     fn call(&mut self, callee: &[String], args: &[Expr], line: u32) -> Result<Val, Diag> {
-        // 1. 编译器内建原语
+        // 1. 编译器内建原语 | EN: 1. Compiler built-in primitives
         if callee.len() == 1 {
             if let Some(bid) = Builtin::from_name(&callee[0]) {
                 let (ptys, rty) = builtin_ty_sig(bid);
@@ -2644,7 +2644,7 @@ impl<'a> FnChecker<'a> {
                 for (a, pt) in args.iter().zip(ptys.iter()) {
                     match pt {
                         Ty::Str => {
-                            // 内建原语的字符串参数按借用处理，不移动实参
+                            // 内建原语的字符串参数按借用处理，不移动实参 | EN: String parameters of built-in primitives are treated as borrows and do not move the argument
                             let v = self.expr_borrowed(a)?;
                             let ok = v.ty == Ty::Str || v.ty == Ty::Ref(Box::new(Ty::Str));
                             if !ok {
@@ -2676,13 +2676,13 @@ impl<'a> FnChecker<'a> {
                     ret: rty.clone(),
                 });
                 if bid == Builtin::Panic {
-                    // panic 不返回；为保证验证器控制流闭合，补一条不可达的返回路径（VM 不会执行到这里）
+                    // panic 不返回；为保证控制流闭合，补一条不可达的返回路径（运行时不会执行到这里） | EN: panic does not return; append an unreachable return path for control-flow closure (never executed at runtime)
                     self.emit(LInst::Return(None));
                 }
                 return Ok(Val { vreg: dst.unwrap_or(0), ty: rty });
             }
         }
-        // 1.5 枚举变体构造 `枚举::变体(...)`（M2：带负载变体尚未支持，给出明确诊断）
+        // 1.5 枚举变体构造 `枚举::变体(...)`（M2：带负载变体尚未支持，给出明确诊断） | EN: 1.5 Enum variant construction `Enum::Variant(...)` (M2: payload variants unsupported; emit a clear diagnostic)
         if callee.len() >= 2 {
             if let Some(canon) = self.t.resolve_enum(&self.module, &callee[..callee.len() - 1]) {
                 let (_, _, plen) = self.lookup_variant(&canon, callee, line)?;
@@ -2698,7 +2698,7 @@ impl<'a> FnChecker<'a> {
                 ));
             }
         }
-        // 2. 用户函数（含 `类型::关联函数` 回退查找）
+        // 2. 用户函数（含 `类型::关联函数` 回退查找） | EN: 2. User functions (including `Type::associated_fn` fallback lookup)
         let sig = match self.t.resolve_fn(&self.module, callee) {
             Some(s) => s.clone(),
             None => match self.resolve_assoc_fn(callee, line)? {
@@ -2727,7 +2727,7 @@ impl<'a> FnChecker<'a> {
         Ok(Val { vreg: dst.unwrap_or(0), ty: sig.ret.clone() })
     }
 
-    /// 实参降级（函数调用与方法调用共用）：按形参类型处理借用实参 `&x` / `&mut x` / 标量值
+    /// 实参降级（函数调用与方法调用共用）：按形参类型处理借用实参 `&x` / `&mut x` / 标量值 | EN: Argument lowering (shared by calls and method calls): handle borrow args `&x` / `&mut x` / scalar values per parameter type
     fn lower_call_args(&mut self, target: &str, args: &[Expr], params: &[Ty]) -> Result<Vec<VReg>, Diag> {
         let mut argv = Vec::new();
         for (a, pt) in args.iter().zip(params.iter()) {
@@ -2775,7 +2775,7 @@ impl<'a> FnChecker<'a> {
                         argv.push(v.vreg);
                     }
                     _ => {
-                        // 允许把已有的可变借用绑定转交给形参（不新建借用，源仍被独占）
+                        // 允许把已有的可变借用绑定转交给形参（不新建借用，源仍被独占） | EN: allow transferring an existing mutable-borrow binding to a parameter (no new borrow; source remains exclusively borrowed)
                         if let ExprKind::Ident(n) = &a.kind {
                             if let Some(idx) = self.find_local(n) {
                                 if self.locals[idx].ty == *pt && !self.locals[idx].moved {
@@ -2809,7 +2809,7 @@ impl<'a> FnChecker<'a> {
         Ok(argv)
     }
 
-    /// `类型::关联函数(...)` 回退解析：前缀解析为结构体或枚举，再查方法表（要求无 self）
+    /// `类型::关联函数(...)` 回退解析：前缀解析为结构体或枚举，再查方法表（要求无 self） | EN: `Type::associated_fn(...)` fallback resolution: resolve prefix as struct or enum, then look up method table (must have no self)
     fn resolve_assoc_fn(&self, callee: &[String], line: u32) -> Result<Option<FnSig>, Diag> {
         if callee.len() < 2 {
             return Ok(None);
@@ -2832,7 +2832,7 @@ impl<'a> FnChecker<'a> {
         Ok(Some(sig))
     }
 
-    /// 用户自定义方法调用（结构体/枚举的 impl 方法）
+    /// 用户自定义方法调用（结构体/枚举的 impl 方法） | EN: User-defined method call (struct/enum impl method)
     fn user_method_call(
         &mut self,
         canon: &str,
@@ -2900,7 +2900,7 @@ impl<'a> FnChecker<'a> {
     }
 
     fn method_call(&mut self, recv: &Expr, name: &str, args: &[Expr], line: u32) -> Result<Val, Diag> {
-        // 解析接收者：局部变量允许可变方法；临时值只读
+        // 解析接收者：局部变量允许可变方法；临时值只读 | EN: Resolve receiver: mutable methods allowed on locals; temporaries are read-only
         let (rv, rty, local_idx) = match &recv.kind {
             ExprKind::Ident(n) => {
                 if let Some(idx) = self.find_local(n) {
@@ -2910,7 +2910,7 @@ impl<'a> FnChecker<'a> {
                     self.check_not_mut_borrowed(idx, line, "调用方法")?;
                     (self.locals[idx].vreg, self.locals[idx].ty.clone(), Some(idx))
                 } else if let Some((ty, val)) = self.t.resolve_const(&self.module, &[n.clone()]) {
-                    // M2：常量值作为只读临时接收者（例如 `GREET.clone()`）
+                    // M2：常量值作为只读临时接收者（例如 `GREET.clone()`） | EN: M2: constant values serve as read-only temporary receivers (e.g. `GREET.clone()`)
                     let v = self.emit_const_val(ty, val);
                     (v.vreg, v.ty, None)
                 } else {
@@ -2928,7 +2928,7 @@ impl<'a> FnChecker<'a> {
             other => other.clone(),
         };
 
-        // 修改性方法的前置校验
+        // 修改性方法的前置校验 | EN: precondition check for mutating methods
         let require_mutable = |fc: &FnChecker, idx: Option<usize>| -> Result<(), Diag> {
             let idx = idx.ok_or_else(|| fc.err(line, format!("方法 `{}` 需要可变的局部变量接收者", name)))?;
             if is_ref {

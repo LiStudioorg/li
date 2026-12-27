@@ -1,4 +1,4 @@
-// 负例：任一分支移动后，块外使用必须保守报“已被移动”（M2 分支敏感移动分析）
+// 负例：任一分支移动后，块外使用必须保守报“已被移动”（M2 分支敏感移动分析） | EN: Negative: after any branch moves a value, using it outside block must conservatively report moved (M2 branch-sensitive move analysis)
 fn take_len(s: str) -> i64 {
     return s.len();
 }

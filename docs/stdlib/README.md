@@ -1,16 +1,18 @@
-# 标准库文档
+> English | [中文](README.zh.md)
 
-标准库源码位于 [`stdlib/`](../../stdlib)（`libs -> stdlib` 为兼容链接），全部由 li 编写，按大类组织：
+# Standard Library Documentation
 
-| 大类 | 库 |
+The standard library lives in [`stdlib/`](../../stdlib) (`libs -> stdlib` is a compatibility symlink), is written entirely in li, and is organized by category:
+
+| Category | Libraries |
 |---|---|
-| core | base、error、mem |
-| sys | fs、process |
+| core | base, error, mem |
+| sys | fs, process |
 | io | console |
 | net | tcp |
-| ai | tensor、nn、grad |
+| ai | tensor, nn, grad |
 | test | unit |
 | build | link |
-| platform | abi、target |
+| platform | abi, target |
 
-每个库包含 `li.toml`、`src/mod.li`、`tests/`、`targets.toml`、`audit/unsafe.toml`。接口与治理规则见 `docs/08-官方库与包管理.md`。
+Each library contains `li.toml`, `src/mod.li`, `tests/`, `targets.toml`, and `audit/unsafe.toml`. See `docs/08-官方库与包管理.md` for interfaces and governance.

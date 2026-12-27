@@ -1,4 +1,4 @@
-// 负例：循环体内移动后，循环外使用必须报“已被移动”（M2 循环保守并集）
+// 负例：循环体内移动后，循环外使用必须报“已被移动”（M2 循环保守并集） | EN: Negative: after move inside loop, use outside loop must report moved (M2 conservative loop union)
 fn take_len(s: str) -> i64 {
     return s.len();
 }

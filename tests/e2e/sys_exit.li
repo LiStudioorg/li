@@ -1,4 +1,4 @@
-// 端到端：进程退出码（li run 启动独立 VM 子进程，退出码应透传为 7）
+// 端到端：进程退出码（li run 启动独立原生子进程，退出码应透传为 7） | EN: End-to-end: process exit code (li run launches a separate native process; exit code should propagate as 7)
 use sys::process;
 
 fn main() {

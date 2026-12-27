@@ -1,4 +1,4 @@
-// 负例：调用结构体不存在的方法，必须报“没有方法”（M2 impl）
+// 负例：调用结构体不存在的方法，必须报“没有方法”（M2 impl） | EN: Negative: call nonexistent struct method must report no such method (M2 impl)
 struct Point {
     x: i64,
 }

@@ -1,22 +1,22 @@
-//! LIR 优化器 v1（M2 施工段）
+//! LIR 优化器 v1（M2 施工段） | EN: LIR optimizer v1 (M2 milestone)
 //!
-//! 优化通道（均在单个 `LirFunc` 的 LIR 上完成，不改变语言语义，字节码与原生后端共享收益）：
-//!   1. 常量折叠与基本块内常量传播：i64/bool/f64 字面量运算、字符串拼接、比较与逻辑运算；
-//!      溢出按回绕语义与运行时一致；除零 / 非法移位 / `i64::MIN / -1` 不折叠（保留运行时陷阱或语义）。
-//!   2. 代数化简：`x+0`、`x-0`、`0+x`、`x*1`、`1*x`、`x|0`、`x^0`、`x&-1`、`x<<0`、`x>>0`、`x&&true`、`x||false` 等恒等变换。
-//!   3. 跳转简化与不可达代码删除：删除跳转到紧随标签的 `Jump`，串联 `Jump → Label → Jump`，
-//!      基于标签可达性分析删除永不执行的指令（含死标签）。
-//!   4. 死代码消除（DCE）：在控制流图（CFG）上做反向活跃变量数据流分析至不动点，
-//!      删除结果永不被使用且无副作用的纯指令（Const/Copy/加减乘/位运算/一元运算/类型转换）；
-//!      除法、取余因可能产生运行时陷阱而**不删除**。
-//!   5. 虚拟寄存器槽位收缩：按实际引用的最大虚拟寄存器重算 `vreg_count`（不小于参数个数）。
+//! 优化通道（均在单个 `LirFunc` 的 LIR 上完成，不改变语言语义，各原生后端共享收益）： | EN: Optimization passes (all operate on a single `LirFunc` LIR, preserve language semantics, shared by all native backends):
+//!   1. 常量折叠与基本块内常量传播：i64/bool/f64 字面量运算、字符串拼接、比较与逻辑运算； | EN: 1. Constant folding and intra-block constant propagation: i64/bool/f64 literal ops, string concatenation, comparisons and logic;
+//!      溢出按回绕语义与运行时一致；除零 / 非法移位 / `i64::MIN / -1` 不折叠（保留运行时陷阱或语义）。 | EN: Overflow wraps like the runtime; division by zero / invalid shift / `i64::MIN / -1` are not folded (keep runtime traps/semantics).
+//!   2. 代数化简：`x+0`、`x-0`、`0+x`、`x*1`、`1*x`、`x|0`、`x^0`、`x&-1`、`x<<0`、`x>>0`、`x&&true`、`x||false` 等恒等变换。 | EN: 2. Algebraic simplification: `x+0`, `x-0`, `0+x`, `x*1`, `1*x`, `x|0`, `x^0`, `x&-1`, `x<<0`, `x>>0`, `x&&true`, `x||false`, etc.
+//!   3. 跳转简化与不可达代码删除：删除跳转到紧随标签的 `Jump`，串联 `Jump → Label → Jump`， | EN: 3. Jump simplification and unreachable-code elimination: remove `Jump` to the immediately following label, chain `Jump -> Label -> Jump`,
+//!      基于标签可达性分析删除永不执行的指令（含死标签）。 | EN: Delete never-executed instructions (including dead labels) based on label reachability analysis.
+//!   4. 死代码消除（DCE）：在控制流图（CFG）上做反向活跃变量数据流分析至不动点， | EN: 4. Dead code elimination (DCE): backward liveness dataflow analysis on the CFG to a fixed point,
+//!      删除结果永不被使用且无副作用的纯指令（Const/Copy/加减乘/位运算/一元运算/类型转换）； | EN: Delete pure instructions whose results are never used and have no side effects (Const/Copy/add-sub-mul/bit ops/unary ops/casts);
+//!      除法、取余因可能产生运行时陷阱而**不删除**。 | EN: Division and remainder are **not deleted** because they may trap at runtime.
+//!   5. 虚拟寄存器槽位收缩：按实际引用的最大虚拟寄存器重算 `vreg_count`（不小于参数个数）。 | EN: 5. Shrink virtual-register slots: recompute `vreg_count` from the highest referenced vreg (at least parameter count).
 //!
-//! 关闭方式：`li build ... -O0`（`BuildCtx.opt_level = 0`）；默认 `-O1`。
+//! 关闭方式：`li build ... -O0`（`BuildCtx.opt_level = 0`）；默认 `-O1`。 | EN: Disable with `li build ... -O0` (`BuildCtx.opt_level = 0`); default `-O1`.
 
 use crate::lir::*;
 use std::collections::{HashMap, HashSet};
 
-/// 优化统计（用于 `-v` 报告与测试断言）
+/// 优化统计（用于 `-v` 报告与测试断言） | EN: Optimization statistics (used for `-v` reports and test assertions)
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OptStats {
     pub folded: u32,
@@ -39,7 +39,7 @@ impl OptStats {
     }
 }
 
-/// 优化整个已检查程序（入口：前端完成后、写缓存/降级字节码之前调用）
+/// 优化整个已检查程序（入口：前端完成后、写缓存与原生代码生成之前调用） | EN: Optimize the whole checked program (called after front-end completes, before cache write/code generation)
 pub fn optimize_program(prog: &mut CheckedProgram) -> OptStats {
     let mut total = OptStats::default();
     for f in prog.funcs.iter_mut() {
@@ -49,7 +49,7 @@ pub fn optimize_program(prog: &mut CheckedProgram) -> OptStats {
     total
 }
 
-/// 优化单个函数；循环执行各通道直到不再变化（最多 8 轮，保证终止）
+/// 优化单个函数；循环执行各通道直到不再变化（最多 8 轮，保证终止） | EN: Optimize one function; iterate all passes until nothing changes (at most 8 rounds to guarantee termination)
 pub fn optimize_func(f: &mut LirFunc) -> OptStats {
     let mut total = OptStats::default();
     for _ in 0..8 {
@@ -85,14 +85,14 @@ fn const_bool(v: &ConstVal) -> Option<bool> {
     }
 }
 
-/// 二元常量折叠；无法折叠（类型不匹配、可能陷阱或精度语义复杂）返回 None
+/// 二元常量折叠；无法折叠（类型不匹配、可能陷阱或精度语义复杂）返回 None | EN: Binary constant folding; return None when not foldable (type mismatch, potential trap, or complex precision semantics)
 fn eval_bin(op: LBinOp, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
     if let (Some(x), Some(y)) = (const_i64(a), const_i64(b)) {
         return match op {
             LBinOp::AddI => Some(ConstVal::I64(x.wrapping_add(y))),
             LBinOp::SubI => Some(ConstVal::I64(x.wrapping_sub(y))),
             LBinOp::MulI => Some(ConstVal::I64(x.wrapping_mul(y))),
-            // 除零、i64::MIN / -1 保留到运行时（与 VM 陷阱/行为保持一致）
+            // 除零、i64::MIN / -1 保留到运行时（与原生后端陷阱/行为保持一致） | EN: Division by zero and i64::MIN / -1 are left to runtime (consistent with native backend behavior)
             LBinOp::DivI => {
                 if y == 0 || (x == i64::MIN && y == -1) {
                     None
@@ -168,7 +168,7 @@ fn eval_bin(op: LBinOp, a: &ConstVal, b: &ConstVal) -> Option<ConstVal> {
     None
 }
 
-/// 通道 1：常量折叠 + 基本块内常量传播（遇到 Label 清空已知常量表，保证循环/分支汇合安全）
+/// 通道 1：常量折叠 + 基本块内常量传播（遇到 Label 清空已知常量表，保证循环/分支汇合安全） | EN: Pass 1: constant folding + intra-block constant propagation (clear known constants at Label to keep loop/branch merges safe)
 fn fold_constants(f: &mut LirFunc) -> u32 {
     let mut folded = 0u32;
     let mut known: HashMap<VReg, ConstVal> = HashMap::new();
@@ -186,7 +186,7 @@ fn fold_constants(f: &mut LirFunc) -> u32 {
             }
             LInst::Copy { dst, src } => {
                 if let Some(val) = known.get(src).cloned() {
-                    // 源值是已知常量：把复制变为常量装载（便于后续传播；同样正确）
+                    // 源值是已知常量：把复制变为常量装载（便于后续传播；同样正确） | EN: The source is a known constant: turn Copy into a constant load (helps later propagation; equally correct)
                     known.insert(*dst, val.clone());
                     *inst = LInst::Const { dst: *dst, val };
                     folded += 1;
@@ -253,7 +253,7 @@ fn fold_constants(f: &mut LirFunc) -> u32 {
     folded
 }
 
-/// 通道 2：代数化简（使用已知常量信息，仅做严格等价的恒等变换）
+/// 通道 2：代数化简（使用已知常量信息，仅做严格等价的恒等变换） | EN: Pass 2: algebraic simplification (uses known constants; only strictly equivalent identities)
 fn simplify_identities(f: &mut LirFunc) -> u32 {
     let mut simplified = 0u32;
     let mut known: HashMap<VReg, ConstVal> = HashMap::new();
@@ -268,7 +268,7 @@ fn simplify_identities(f: &mut LirFunc) -> u32 {
                 }
             }
             LInst::Copy { dst, src } => {
-                // 与常量折叠协同：此处不改写，只更新表
+                // 与常量折叠协同：此处不改写，只更新表 | EN: works with constant folding: do not rewrite here, only update the table
                 if known.contains_key(src) {
                     let v = known[src].clone();
                     known.insert(*dst, v);
@@ -346,7 +346,7 @@ fn simplify_identities(f: &mut LirFunc) -> u32 {
     simplified
 }
 
-/// 通道 3：跳转简化——串接 `Label(t) → Jump(t2)`，删除跳转到紧随标签的 Jump
+/// 通道 3：跳转简化——串接 `Label(t) → Jump(t2)`，删除跳转到紧随标签的 Jump | EN: Pass 3: jump simplification — chain `Label(t) -> Jump(t2)`, remove Jump to immediately following label
 fn simplify_jumps(f: &mut LirFunc) -> u32 {
     let mut removed = 0u32;
     let mut label_pos: HashMap<u32, usize> = HashMap::new();
@@ -355,16 +355,16 @@ fn simplify_jumps(f: &mut LirFunc) -> u32 {
             label_pos.entry(*id).or_insert(i);
         }
     }
-    // 预计算每个标签被“直接尾随 Jump”时的最终目标
+    // 预计算每个标签被“直接尾随 Jump”时的最终目标 | EN: Precompute the final target when each label is directly followed by Jump
     let resolve = |start: u32, label_pos: &HashMap<u32, usize>, insts: &[LInst]| -> u32 {
         let mut t = start;
         for _ in 0..64 {
             if let Some(&p) = label_pos.get(&t) {
                 let q = p + 1;
-                // 连续多个标签：取第一个标签后紧跟的指令
+                // 连续多个标签：取第一个标签后紧跟的指令 | EN: Consecutive labels: take the instruction immediately after the first label
                 if q < insts.len() {
                     if let LInst::Label(_) = insts[q] {
-                        // 不追（由迭代处理）；仅处理直接紧跟 Jump 的情况
+                        // 不追（由迭代处理）；仅处理直接紧跟 Jump 的情况 | EN: do not chase further (handled by iteration); only handle the case immediately followed by Jump
                     }
                     if let LInst::Jump(t2) = &insts[q] {
                         if *t2 != t {
@@ -397,7 +397,7 @@ fn simplify_jumps(f: &mut LirFunc) -> u32 {
             _ => {}
         }
     }
-    // 删除“跳到紧随其后的标签”的 Jump（可重复，因为可能产生新的相邻关系）
+    // 删除“跳到紧随其后的标签”的 Jump（可重复，因为可能产生新的相邻关系） | EN: Remove a Jump to the immediately following label (repeatable as new adjacency may appear)
     loop {
         let mut changed = false;
         let mut out: Vec<LInst> = Vec::with_capacity(f.insts.len());
@@ -424,7 +424,7 @@ fn simplify_jumps(f: &mut LirFunc) -> u32 {
     removed
 }
 
-/// 通道 4：基于标签的可达性分析，删除永不执行的指令
+/// 通道 4：基于标签的可达性分析，删除永不执行的指令 | EN: Pass 4: label-based reachability analysis, delete never-executed instructions
 fn remove_unreachable(f: &mut LirFunc) -> u32 {
     let n = f.insts.len();
     if n == 0 {
@@ -467,7 +467,7 @@ fn remove_unreachable(f: &mut LirFunc) -> u32 {
     removed
 }
 
-/// 指令的 (定义, 使用) 虚拟寄存器集合（用于 CFG 活跃变量分析）
+/// 指令的 (定义, 使用) 虚拟寄存器集合（用于 CFG 活跃变量分析） | EN: (def, use) virtual register sets of instructions (for CFG liveness analysis)
 fn def_use(inst: &LInst) -> (Option<VReg>, Vec<VReg>) {
     match inst {
         LInst::Const { dst, .. } => (Some(*dst), vec![]),
@@ -499,7 +499,7 @@ fn def_use(inst: &LInst) -> (Option<VReg>, Vec<VReg>) {
     }
 }
 
-/// 可在结果未使用时安全删除的纯指令（Div/Rem 可能触发运行时陷阱，不在此列）
+/// 可在结果未使用时安全删除的纯指令（Div/Rem 可能触发运行时陷阱，不在此列） | EN: Pure instructions safe to delete when the result is unused (Div/Rem may trap at runtime and are excluded)
 fn is_removable_pure(inst: &LInst) -> bool {
     match inst {
         LInst::Const { .. } | LInst::Copy { .. } | LInst::Un { .. } | LInst::Cast { .. } => true,
@@ -508,7 +508,7 @@ fn is_removable_pure(inst: &LInst) -> bool {
     }
 }
 
-/// 通道 5：死代码消除（CFG 活跃变量不动点迭代）
+/// 通道 5：死代码消除（CFG 活跃变量不动点迭代） | EN: Pass 5: dead code elimination (CFG liveness fixed-point iteration)
 fn eliminate_dead_code(f: &mut LirFunc) -> u32 {
     let n = f.insts.len();
     if n == 0 {
@@ -591,7 +591,7 @@ fn eliminate_dead_code(f: &mut LirFunc) -> u32 {
     removed
 }
 
-/// 收缩虚拟寄存器计数：按实际使用的最大虚拟寄存器 + 1（不小于参数个数）
+/// 收缩虚拟寄存器计数：按实际使用的最大虚拟寄存器 + 1（不小于参数个数） | EN: Shrink virtual-register count: max actually used vreg + 1 (at least parameter count)
 fn shrink_vregs(f: &mut LirFunc) {
     let mut max_used: i64 = f.params.len() as i64 - 1;
     for inst in &f.insts {

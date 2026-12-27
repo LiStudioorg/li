@@ -1,5 +1,5 @@
-//! li 编译器命令行入口。
-//! 子命令：build / run / test / vm / audit / targets / version
+//! li 编译器命令行入口。 | EN: li compiler command-line entry point.
+//! 子命令：build / run / test / audit / targets / version | EN: Subcommands: build / run / test / audit / targets / version
 
 use li_seed::driver;
 use std::path::PathBuf;
@@ -24,13 +24,11 @@ fn main() {
         match args[0].as_str() {
             "build" => driver::cmd_build(&args[1..], &root),
             "run" => driver::cmd_run(&args[1..], &root),
-            "vm" => driver::cmd_vm(&args[1..], &root),
             "emu" => driver::cmd_emu(&args[1..], &root),
             "audit" => driver::cmd_audit(&args[1..], &root),
             "targets" => driver::cmd_targets(&args[1..], &root),
             "tokens" => driver::cmd_tokens(&args[1..], &root),
             "ast" => driver::cmd_ast(&args[1..], &root),
-            "asm" => driver::cmd_asm(&args[1..], &root),
             "caps" => {
                 print!("{}", li_seed::object::caps_table());
                 0
@@ -100,12 +98,11 @@ fn main() {
 fn print_help() {
     println!("li 种子编译器（M1 施工段）");
     println!("用法：");
-    println!("  li build <源文件或包目录> [--target bytecode|aarch64-apple-darwin] [-o 输出] [--policy forbid|warn|allow]");
+    println!("  li build <源文件或包目录> [--target x86_64-unknown-linux-gnu|aarch64-apple-darwin] [-o 输出] [--policy forbid|warn|allow]");
     println!("                            [--unsafe-report 报告.json] [--emit-asm] [-v]");
-    println!("  li run <源文件.li> [--policy X]          编译为字节码并启动独立 VM 进程执行");
-    println!("  li test [路径] [-v] [--json 报告.json]   完整编译→链接→启动新进程→运行→退出");
-    println!("  li vm <镜像.libc> [--disasm]            直接执行/反汇编字节码镜像");
-    println!("  li emu <Mach-O 可执行文件>              用内置 AArch64 模拟器交叉验证原生产物");
+    println!("  li run <源文件.li> [--policy X]          编译为原生 ELF64 并启动独立进程执行");
+    println!("  li test [路径] [-v] [--json 报告.json]   原生编译→链接→启动新进程→运行→退出");
+        println!("  li emu <Mach-O 可执行文件>              用内置 AArch64 模拟器交叉验证原生产物");
     println!("  li audit <源文件或包目录> [--policy X] [--out 报告.json] [--fail-on-unsafe]");
     println!("  li targets [--json]                     列出/校验目标注册表");
     println!("  li tokens <源文件.li>                   输出规范化 token 流（M3 li 前端词法差分参考）");

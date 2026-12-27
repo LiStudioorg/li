@@ -1,4 +1,4 @@
-// 负例：match 重复覆盖同一枚举变体，必须报“重复分支”（M2）
+// 负例：match 重复覆盖同一枚举变体，必须报“重复分支”（M2） | EN: Negative: match duplicates an enum variant and must report duplicate arm (M2)
 enum Color {
     Red,
     Green,

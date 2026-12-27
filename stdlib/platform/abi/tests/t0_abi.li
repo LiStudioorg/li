@@ -1,4 +1,4 @@
-// platform/abi 单元测试
+// platform/abi 单元测试 | EN: platform/abi unit tests
 
 use core::base;
 

@@ -1,4 +1,4 @@
-// 负例：公开不安全函数未在 audit/unsafe_registry.toml 登记
+// 负例：公开不安全函数未在 audit/unsafe_registry.toml 登记 | EN: Negative: public unsafe function not registered in audit/unsafe_registry.toml
 pub unsafe fn raw_clock() -> i64 {
     return __sys_time_ms();
 }

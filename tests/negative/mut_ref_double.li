@@ -1,4 +1,4 @@
-// 负例：同一变量不能同时存在两个可变借用（M2）
+// 负例：同一变量不能同时存在两个可变借用（M2） | EN: Negative: two mutable borrows of the same variable cannot coexist (M2)
 fn main() {
     let mut a: i64 = 1;
     let r1 = &mut a;

@@ -25,9 +25,6 @@ def add(id, arch, family, os_, ptr, endian, objfmt, abi, tier, implemented,
 add("aarch64-apple-darwin", "aarch64", "cpu", "darwin", 64, "little", "macho",
     "darwin-arm64", "M1", True, ["neon", "fp", "simd", "lp64"], "hosted", "zip",
     "codesign", "Apple Silicon macOS 原生后端：自研 AArch64 汇编器/对象生成器/链接器（M1 已实现）")
-add("bytecode", "bytecode", "vm", "bytecode", 64, "little", "libc-image", "li-vm",
-    "M1", True, ["vm", "refcount", "verifier", "crc32"], "vm", "libc", "crc32-sections",
-    "li 字节码虚拟机（一等后端）：.libc 镜像 + 验证器 + 栈式 VM（M1 已实现）")
 
 # ============ M2：第一批扩展后端 ============
 add("x86_64-unknown-linux-gnu", "x86_64", "cpu", "linux", 64, "little", "elf",

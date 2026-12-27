@@ -1,4 +1,4 @@
-// 负例：带负载变体在 M2 tag 化最小路径中尚未支持，必须如实给出中文诊断
+// 负例：带负载变体在 M2 tag 化最小路径中尚未支持，必须如实给出中文诊断 | EN: Negative: payload variants unsupported in M2 tag-based minimal path must produce a truthful Chinese diagnostic
 enum Opt {
     None,
     Some(i64),

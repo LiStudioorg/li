@@ -1,4 +1,4 @@
-// 负例：在安全上下文直接调用系统原语
+// 负例：在安全上下文直接调用系统原语 | EN: Negative: call system primitive directly in safe context
 fn main() {
     __sys_exit(0);
 }

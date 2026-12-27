@@ -1,4 +1,4 @@
-// 负例：枚举 match 缺少变体分支且无通配分支，必须报“非穷尽”（M2）
+// 负例：枚举 match 缺少变体分支且无通配分支，必须报“非穷尽”（M2） | EN: Negative: enum match missing variant arm and wildcard must report non-exhaustive (M2)
 enum Color {
     Red,
     Green,
