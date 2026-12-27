@@ -4,10 +4,10 @@
 
 **li** 语言官方网站，使用 **Next.js 16（App Router）** 编写，并通过静态导出部署到 GitHub Pages。
 
-## 仓库与备份镜像
+## 仓库与镜像
 
-- **主仓库（唯一事实来源）：** <https://github.com/LiStudioorg/li>
-- **备份仓库：** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
+- **主仓库：** <https://github.com/LiStudioorg/li>
+- **镜像仓库：** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
 
 ## 路由
 

@@ -6,8 +6,8 @@ The official website for the **li** language, built with **Next.js 16 (App Route
 
 ## Repository and mirrors
 
-- **Primary repository (source of truth):** <https://github.com/LiStudioorg/li>
-- **Backup mirrors:** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
+- **Primary repository:** <https://github.com/LiStudioorg/li>
+- **Mirrors:** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
 
 ## Routes
 
