@@ -1,32 +1,34 @@
-# li 语言
+# The li Language
 
-**li** 是一门全链路自研的静态类型、编译型系统语言：不依赖 LLVM/MLIR，也不依赖任何第三方编译器库，自带词法/语法分析、类型与所有权检查、LIR 优化、字节码与栈式 VM、AArch64 Mach-O 与 x86-64 ELF64 原生后端、自研汇编器/对象文件/链接器，以及用 li 自身编写的自举前端（`compiler/li-front`）。
+**English** | [简体中文](README.zh.md)
 
-- 许可证：[MIT OR Apache-2.0](LICENSE)
-- 文档入口：[docs/](docs/) · 自举与恢复：[BOOTSTRAP.md](BOOTSTRAP.md)
-- 当前版本：`0.3.0-dev`（M3 自举施工段） · 路线图：[ROADMAP.md](ROADMAP.md)
+**li** is a statically typed, compiled systems language with a fully self-developed toolchain: no LLVM/MLIR and no third-party compiler libraries. It ships its own lexer/parser, type and ownership checker, LIR optimizer, AArch64 Mach-O and x86-64 ELF64 native backends, assembler/object-file/linker, and a self-hosting frontend written in li itself (`compiler/li-front`). A full-native rewrite is underway: the goal is to move the entire compilation pipeline to native binaries and remove the legacy bytecode/VM path once the native backend takes over.
 
-## 5 分钟上手
+- License: [MIT OR Apache-2.0](LICENSE)
+- Docs: [docs/](docs/) · Bootstrapping and recovery: [BOOTSTRAP.md](BOOTSTRAP.md)
+- Version: `0.3.0-dev` (M3 self-hosting milestone) · Roadmap: [ROADMAP.md](ROADMAP.md)
 
-环境要求：Rust 工具链（见 [toolchain.lock](toolchain.lock)）、Python 3（仅测试脚本）、Linux x86-64。零外部依赖。
+## Quick start (5 minutes)
+
+Requirements: Rust toolchain (see [toolchain.lock](toolchain.lock)), Python 3 (test scripts only), Linux x86-64. Zero external dependencies.
 
 ```bash
 git clone https://github.com/LiStudioorg/li.git && cd li
 ./build.sh
 
-# 或者手动：
+# Or manually:
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
 LI=compiler/bootstrap/target/release/li
 
 $LI version
-$LI run examples/hello.li      # 你好，li 语言！
+$LI run examples/hello.li      # Hello, li language!
 $LI run examples/fib.li        # 55 / 832040
-$LI test                       # 语言/标准库测试
-bash scripts/run_all_tests.sh  # 全量质量门禁
+$LI test                       # language / standard library tests
+bash scripts/run_all_tests.sh  # full quality gate
 ```
 
-Hello world（`examples/hello.li`）：
+Hello world (`examples/hello.li`):
 
 ```li
 fn main() {
@@ -34,67 +36,67 @@ fn main() {
 }
 ```
 
-## 一键安装与升级（GitHub Releases）
+## One-click install and upgrade (GitHub Releases)
 
-安装脚本只从本仓库 **GitHub Releases** 获取火种包，默认装最新版本，全部位于用户目录（默认 `~/.local`，不写系统目录）：
+The install script downloads fire packages only from this repository's **GitHub Releases**. It installs the latest version by default, entirely under your home directory (default `~/.local`; no system directories):
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LiStudioorg/li/main/install.sh -o install.sh
-bash install.sh                      # 获取最新 Release；已有旧版自动升级
-bash install.sh --version v0.3.0-dev # 手动指定版本
-bash install.sh --force              # 同版本强制重装
-bash install.sh --script test        # 一键执行仓库脚本（在源码仓库内）
+bash install.sh                      # latest Release; upgrades an older install automatically
+bash install.sh --version v0.3.0-dev # pin a specific version
+bash install.sh --force              # force reinstall of the same version
+bash install.sh --script test        # run a repository script (inside the source repo)
 ```
 
-- 安装布局：`~/.local/li/versions/<tag>/`（火种包 + `src/` 源码树 + `bin/li`），`~/.local/li/current` 指向当前版本，`~/.local/bin/li` 为稳定入口。
-- 版本以 Release tag 与 `VERSION` / `li.release.toml` 为准；CI 用 `scripts/preflight.sh` 严格校验工具链版本（Rust 1.101.0、Python 3.12）与 `Cargo.lock`，避免版本漂移。
-- 网络受限时可在仓库内 `bash install.sh --from-source` 从源码构建安装；日常升级仍走 Release。
+- Install layout: `~/.local/li/versions/<tag>/` (fire package + `src/` source tree + `bin/li`), `~/.local/li/current` points to the active version, and `~/.local/bin/li` is the stable entry point.
+- Versions come from Release tags and `VERSION` / `li.release.toml`; CI enforces exact toolchain versions (Rust 1.101.0, Python 3.12) and `Cargo.lock` via `scripts/preflight.sh` to prevent drift.
+- On restricted networks, run `bash install.sh --from-source` inside the repository to build and install from source; regular upgrades still use Releases.
 
-## 目录结构
+## Repository layout
 
 ```text
 li/
-├── Cargo.toml               # Cargo 多 Crate Workspace
-├── crates/                  # 拆出的叶子 crate：li-ast / li-lexer / li-parser / li-astdump / li-tomlkit
+├── Cargo.toml               # Cargo workspace
+├── crates/                  # extracted leaf crates: li-ast / li-lexer / li-parser / li-astdump / li-tomlkit
 ├── compiler/
-│   ├── bootstrap/           # Rust 种子编译器 stage0（crate li-seed，bin li）
-│   └── li-front/            # li 语言自举前端（lexer / parser / emitter / 包模式）
-├── runtime/                 # 字节码运行时说明与 VM/内建原语索引
-├── stdlib/                  # 标准库/官方库（li 编写；libs -> stdlib 兼容链接）
-├── targets/                 # 目标注册表（CPU/GPU/NPU/...）
-├── tests/                   # 语言测试、端到端测试、负例
-├── examples/                # 可运行示例
-├── docs/                    # 架构、语言规范、后端、验收报告
-├── scripts/                 # 构建、差分、自举与质量门禁脚本
-├── bootstrap/               # stage0 种子索引与恢复说明
-├── toolchain.lock           # 宿主工具链锁
+│   ├── bootstrap/           # Rust seed compiler stage0 (crate li-seed, bin li)
+│   └── li-front/            # self-hosting li frontend (lexer / parser / emitter / package mode)
+├── runtime/                 # runtime notes and builtin primitive index
+├── stdlib/                  # standard/official libraries (written in li; libs -> stdlib compatibility link)
+├── targets/                 # target registry (CPU/GPU/NPU/...)
+├── tests/                   # language tests, end-to-end tests, negative cases
+├── examples/                # runnable examples
+├── docs/                    # architecture, language spec, backends, acceptance reports
+├── scripts/                 # build, diff, bootstrap and quality-gate scripts
+├── bootstrap/               # stage0 seed index and recovery notes
+├── toolchain.lock           # host toolchain lock
 ├── build.sh / Makefile
-└── .github/                 # CI、Issue/PR 模板
+└── .github/                 # CI, Issue/PR templates
 ```
 
-Workspace crate：`li-seed`（驱动/语义/后端/VM）、`li-ast`、`li-lexer`、`li-parser`、`li-astdump`、`li-tomlkit`。构建产物仍输出到 `compiler/bootstrap/target/release/li`（见 `.cargo/config.toml`），保证脚本路径稳定。
+Workspace crates: `li-seed` (driver/sema/backends/VM), `li-ast`, `li-lexer`, `li-parser`, `li-astdump`, `li-tomlkit`. Build output still goes to `compiler/bootstrap/target/release/li` (see `.cargo/config.toml`) so script paths stay stable.
 
-## 语言与后端能力
+## Language and backend capabilities
 
-| 能力 | 状态 |
+| Capability | Status |
 |---|---|
-| 词法/语法、静态类型、移动语义与借用检查、`unsafe(id,reason,invariant)` 三档审计 | ✅ |
-| `struct`、数组、`enum`/`match`、`&mut` 局部独占借用、`impl` 方法与关联函数、`const` | ✅ |
-| LIR 优化器 v1（常量折叠、代数化简、跳转简化、DCE） | ✅ 默认 `-O1` |
-| 字节码 `.libc`（分区+CRC32）+ 验证器 + 栈式 VM（一等后端） | ✅ |
-| AArch64 汇编器 → Mach-O → 自研链接器（`aarch64-apple-darwin`，自研模拟器交叉验证） | ✅ |
-| x86-64 编码器 → ELF64 → 自研链接器（`x86_64-unknown-linux-gnu`，宿主机直接执行） | ✅ |
-| li 自举前端：词法/语法/字节码发射器、多模块包模式、f64/数组下标赋值/内建 `__str_ord` | 🚧 M3 施工中 |
-| 其余目标（GPU/NPU/DSP/FPGA/移动/裸机等 78 个） | 已登记未实现（如实报错） |
-| 泛型/trait/闭包/带负载 enum 等 | ⏳ 见 ROADMAP |
+| Lexer/parser, static types, move semantics and borrow checking, `unsafe(id,reason,invariant)` three-tier audit | ✅ |
+| `struct`, arrays, `enum`/`match`, `&mut` local exclusive borrows, `impl` methods and associated functions, `const` | ✅ |
+| LIR optimizer v1 (constant folding, algebraic simplification, jump simplification, DCE) | ✅ on by default (`-O1`) |
+| Bytecode `.libc` + stack VM | legacy path, to be removed after native backend takeover |
+| AArch64 assembler → Mach-O → in-house linker (`aarch64-apple-darwin`, cross-validated with in-house emulator) | ✅ |
+| x86-64 encoder → ELF64 → in-house linker (`x86_64-unknown-linux-gnu`, runs directly on host) | ✅ |
+| li self-hosting frontend: lexer/parser/bytecode emitter, multi-module package mode, f64/array index assignment/builtin `__str_ord` | 🚧 M3 in progress |
+| Other targets (GPU/NPU/DSP/FPGA/mobile/bare-metal, 78 total) | registered, not implemented (reported honestly) |
+| Generics/traits/closures/enums with payloads, etc. | ⏳ see ROADMAP |
 
-## 自举与备份
+## Self-hosting and backups
 
-自举链与离线恢复步骤见 [BOOTSTRAP.md](BOOTSTRAP.md)；种子编译器源码与构建锁见 `compiler/bootstrap/`、`bootstrap/`、`toolchain.lock`。每次发布同时归档源码、stage0 种子、SHA256SUMS 与 git.bundle 火种包。
+See [BOOTSTRAP.md](BOOTSTRAP.md) for the bootstrap chain and offline recovery; seed compiler source and build lock live in `compiler/bootstrap/`, `bootstrap/`, and `toolchain.lock`. Every release archives source, the stage0 seed, SHA256SUMS, and a git.bundle fire package.
 
-## 贡献与安全
+## Contributing and security
 
-- 贡献指南：[CONTRIBUTING.md](CONTRIBUTING.md)
-- 行为准则：[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
-- 漏洞报告：[SECURITY.md](SECURITY.md)
-- 变更记录：[CHANGELOG.md](CHANGELOG.md) · 路线图：[ROADMAP.md](ROADMAP.md)
+- Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
+- Code of conduct: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)
+- Vulnerability reports: [SECURITY.md](SECURITY.md)
+- Changelog: [CHANGELOG.md](CHANGELOG.md) · Roadmap: [ROADMAP.md](ROADMAP.md)
