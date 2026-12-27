@@ -1,0 +1,20 @@
+# li 目标注册表条目：wasm64-unknown-unknown
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "wasm64-unknown-unknown"
+arch = "wasm64"
+family = "wasm"
+os = "unknown"
+pointer_width = 64
+endian = "little"
+object_format = "wasm"
+abi = "wasm64"
+tier = "M2"
+implemented = false
+features = ["memory64"]
+std_profile = "core"
+packaging = "wasm"
+signing = "none"
+description = "WebAssembly 64 位（Memory64，实验）"
+
+[link]
+static = true

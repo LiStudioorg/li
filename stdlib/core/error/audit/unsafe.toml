@@ -1,0 +1,5 @@
+[audit]
+package = "core/error"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "零 unsafe 块；仅依赖内建 __panic 与 core/base"

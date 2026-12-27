@@ -1,0 +1,15 @@
+// 负例：`&mut self` 方法在 M2 最小子集中尚未开放，必须给出明确诊断
+struct Counter {
+    n: i64,
+}
+
+impl Counter {
+    fn bump(&mut self) {
+        self.n = self.n + 1;
+    }
+}
+
+fn main() {
+    let c: Counter = Counter { n: 0 };
+    __println_i64(c.n);
+}

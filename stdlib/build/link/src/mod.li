@@ -1,0 +1,80 @@
+// =====================================================================
+// li 官方库 · build/link（构建与链接元数据库）
+// 职责：暴露施工段号、目标名、编译器版本、LIBC 镜像格式参数，以及产物命名规则。
+// 说明：全部为安全内建 __stage/__target 与纯函数，零 unsafe。
+// =====================================================================
+use core::base;
+
+/// 当前施工段号（M1 = 1）。
+pub fn stage() -> i64 {
+    return __stage();
+}
+
+/// 当前镜像记录的目标名（字节码镜像为 "bytecode"）。
+pub fn target_name() -> str {
+    return __target();
+}
+
+/// 种子编译器版本串。
+pub fn compiler_version() -> str {
+    return "0.1.0-M1-seed";
+}
+
+/// LIBC 字节码镜像魔数。
+pub fn libc_magic() -> str {
+    return "LIBC";
+}
+
+/// LIBC 字节码镜像格式版本。
+pub fn libc_format_version() -> i64 {
+    return 1;
+}
+
+/// LIBC 镜像头部字节数（魔数 4 + 版本/标志 4 + 分区数 4 + 入口 4 + 保留 4 + 总大小 4 + 保留 4 + 整体 CRC32 4）。
+pub fn image_header_bytes() -> i64 {
+    return 32;
+}
+
+/// LIBC 分区表项字节数（kind/offset/size/crc32 各 u32）。
+pub fn section_entry_bytes() -> i64 {
+    return 16;
+}
+
+/// 按目标名规划目标文件后缀（M1 后端能力如实反映）。
+pub fn object_suffix(target: str) -> str {
+    let is_apple: bool = target.clone() == "aarch64-apple-darwin";
+    if is_apple {
+        return ".o";
+    }
+    if target == "bytecode" {
+        return ".libc";
+    }
+    return ".out";
+}
+
+/// 按目标名规划默认可执行产物文件名。
+pub fn exe_name(program: str, target: str) -> str {
+    let is_apple: bool = target.clone() == "aarch64-apple-darwin";
+    let suffix: str = if is_apple { "" } else { ".libc" };
+    return program + suffix;
+}
+
+/// 生成一行构建描述：`<program> @ <target> / stage <n> / <version>`。
+pub fn describe_build(program: str) -> str {
+    return program + " @ " + __target() + " / stage " + __str_from_i64(__stage()) + " / " + compiler_version();
+}
+
+/// 返回编译器全流程的一句话说明（用于 --help / 文档自检）。
+pub fn pipeline_summary() -> str {
+    return "词法→语法→语义/所有权→LIR→字节码→链接→VM；或 汇编→对象→链接→原生 Mach-O";
+}
+
+/// 该目标当前是否具备原生后端（仅 aarch64-apple-darwin 在 M1 实现）。
+pub fn has_native_backend(target: str) -> bool {
+    return target == "aarch64-apple-darwin";
+}
+
+/// 让 base 依赖被实际使用。
+pub fn link_self_check() -> bool {
+    return base::min_i64(1, 2) == 1;
+}

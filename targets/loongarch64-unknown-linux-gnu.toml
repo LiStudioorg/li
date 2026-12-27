@@ -1,0 +1,20 @@
+# li 目标注册表条目：loongarch64-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "loongarch64-unknown-linux-gnu"
+arch = "loongarch64"
+family = "cpu"
+os = "linux"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "lp64d"
+tier = "M3"
+implemented = false
+features = ["lsx", "lasx", "lp64"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "龙芯 LoongArch64 Linux"
+
+[link]
+static = true

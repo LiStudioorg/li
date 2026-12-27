@@ -1,0 +1,126 @@
+// M2 语言增量测试：十六进制/二进制字面量、for-in 数组、for 区间、解引用 `*`
+use core::base;
+
+fn bump(x: i64) -> i64 {
+    return x + 1;
+}
+
+fn sum_ref(xs: &[i64]) -> i64 {
+    let mut s: i64 = 0;
+    let mut i: i64 = 0;
+    while i < xs.len() {
+        s = s + *(&xs[i]);
+        i = i + 1;
+    }
+    return s;
+}
+
+#[test]
+fn t_radix_literals() {
+    __test_begin("进制字面量与下划线");
+    base::assert_eq_i64(0xFF, 255, "十六进制小写");
+    base::assert_eq_i64(0X1A, 26, "十六进制大写");
+    base::assert_eq_i64(0x7FFF_FFFF, 2147483647, "十六进制下划线");
+    base::assert_eq_i64(0b1011, 11, "二进制");
+    base::assert_eq_i64(0B1111_0000, 240, "二进制大写与下划线");
+    base::assert_eq_i64(1_000_000, 1000000, "十进制下划线");
+    base::assert_eq_i64(0x10 + 0b10, 18, "混合进制算术");
+    __test_end();
+}
+
+#[test]
+fn t_for_array() {
+    __test_begin("for-in 数组");
+    let xs: [i64] = [3, 1, 4, 1, 5];
+    let mut sum: i64 = 0;
+    let mut cnt: i64 = 0;
+    for x in xs {
+        sum = sum + x;
+        cnt = cnt + 1;
+    }
+    base::assert_eq_i64(sum, 14, "数组元素求和");
+    base::assert_eq_i64(cnt, 5, "迭代次数");
+
+    // continue / break 语义
+    let ys: [i64] = [1, 2, 3, 4, 5, 6];
+    let mut odd: i64 = 0;
+    for y in ys {
+        if y == 6 {
+            break;
+        }
+        if y % 2 == 0 {
+            continue;
+        }
+        odd = odd + y;
+    }
+    base::assert_eq_i64(odd, 9, "1+3+5");
+
+    // 字符串数组（元素为引用复制句柄，只读）
+    let names: [str] = ["甲", "乙", "丙"];
+    let mut total: i64 = 0;
+    for n in names {
+        total = total + n.len();
+    }
+    base::assert_eq_i64(total, 3, "字符串数组迭代长度");
+    __test_end();
+}
+
+#[test]
+fn t_for_range() {
+    __test_begin("for 区间");
+    let mut s: i64 = 0;
+    for i in 0..10 {
+        s = s + i;
+    }
+    base::assert_eq_i64(s, 45, "0..10 求和");
+    let mut p: i64 = 1;
+    for i in 1..5 {
+        p = p * i;
+    }
+    base::assert_eq_i64(p, 24, "1..5 阶乘");
+    let mut n: i64 = 0;
+    for i in 5..5 {
+        n = n + 1;
+    }
+    base::assert_eq_i64(n, 0, "空区间不执行");
+    let mut d: i64 = 0;
+    let mut last: i64 = -1;
+    for i in 3..8 {
+        if i == 6 {
+            break;
+        }
+        last = i;
+        d = d + 1;
+    }
+    base::assert_eq_i64(d, 3, "区间内 break");
+    base::assert_eq_i64(last, 5, "break 前最后值");
+    __test_end();
+}
+
+#[test]
+fn t_deref_borrow() {
+    __test_begin("解引用共享借用");
+    let x: i64 = 41;
+    let r = &x;
+    base::assert_eq_i64(*r + 1, 42, "解引用 &i64");
+    base::assert_eq_i64(bump(*r), 42, "解引用结果作实参");
+    let mut y: i64 = 7;
+    {
+        let ry = &y;
+        base::assert_eq_i64(*ry * 3, 21, "解引用 &i64 乘");
+    }
+    y = 8;
+    base::assert_eq_i64(y, 8, "借用作用域结束后可修改");
+    let flag: bool = true;
+    let rf = &flag;
+    base::assert_true(*rf, "解引用 &bool");
+    let f: f64 = 2.5;
+    let rf64 = &f;
+    base::assert_near_f64(*rf64 * 2.0, 5.0, 1e-12, "解引用 &f64");
+    let s: str = "li-m2";
+    let rs = &s;
+    base::assert_eq_i64((*rs).len(), 5, "解引用 &str 调方法");
+    let arr: [i64] = [2, 4, 6];
+    base::assert_eq_i64(sum_ref(&arr), 12, "数组元素解引用求和");
+    __test_end();
+}

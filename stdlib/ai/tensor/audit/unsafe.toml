@@ -1,0 +1,5 @@
+[audit]
+package = "ai/tensor"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "纯 li 数值计算，零 unsafe"

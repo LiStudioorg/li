@@ -1,0 +1,39 @@
+// 语言特性测试：#[cfg(target_os / target_arch)] 条件编译（测试构建上下文为 bytecode 虚拟机）
+use core::base;
+
+#[cfg(target_os = "bytecode")]
+fn os_tag() -> i64 {
+    return 1;
+}
+
+#[cfg(target_os = "darwin")]
+fn os_tag() -> i64 {
+    return 2;
+}
+
+#[cfg(target_os = "linux")]
+fn os_tag() -> i64 {
+    return 3;
+}
+
+#[cfg(target_arch = "bytecode")]
+fn arch_tag() -> str {
+    return "vm";
+}
+
+#[cfg(target_arch = "aarch64")]
+fn arch_tag() -> str {
+    return "arm64";
+}
+
+#[cfg(target_os = "bytecode")]
+fn const_like_os() -> i64 { return 10; }
+
+#[test]
+fn t_cfg_selects_bytecode_branch() {
+    __test_begin("cfg 条件编译选择");
+    base::assert_eq_i64(os_tag(), 1, "测试上下文 target_os=bytecode");
+    base::assert_eq_str(arch_tag(), "vm", "测试上下文 target_arch=bytecode");
+    base::assert_eq_i64(const_like_os(), 10, "cfg 修饰普通函数");
+    __test_end();
+}

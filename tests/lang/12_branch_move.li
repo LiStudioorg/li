@@ -1,0 +1,74 @@
+// M2 语言增量测试：分支敏感移动/初始化分析（终结分支不泄漏、各分支独立快照、循环保守并集）
+use core::base;
+
+fn take_len(s: str) -> i64 {
+    return s.len();
+}
+
+fn pick(flag: bool, a: str, b: str) -> i64 {
+    // 两分支各自消费 a：else 不应受 then 的移动状态影响
+    let mut n: i64 = 0;
+    if flag {
+        n = take_len(a);
+    } else {
+        n = take_len(a) + 100;
+    }
+    n = n + take_len(b);
+    return n;
+}
+
+fn early_return(flag: bool, s: str) -> i64 {
+    // then 分支消费 s 后 return（终止），块外 s 仍可用（终结分支不参与合并）
+    if flag {
+        let n: i64 = take_len(s);
+        return n + 1;
+    }
+    return take_len(s);
+}
+
+fn keep_on_false(flag: bool) -> i64 {
+    let s: str = "keep".clone();
+    if flag {
+        // then 分支不移动 s
+        __assert_hint(true);
+    }
+    return take_len(s);
+}
+
+#[test]
+fn t_branch_independent_snapshots() {
+    __test_begin("分支独立移动快照");
+    base::assert_eq_i64(pick(true, "ab".clone(), "xyz".clone()), 5, "then 分支");
+    base::assert_eq_i64(pick(false, "ab".clone(), "xyz".clone()), 105, "else 分支");
+    __test_end();
+}
+
+#[test]
+fn t_terminated_branch_does_not_leak_move() {
+    __test_begin("终结分支不泄漏移动状态");
+    base::assert_eq_i64(early_return(true, "abcd".clone()), 5, "then 提前返回");
+    base::assert_eq_i64(early_return(false, "abcd".clone()), 4, "else 路径使用原变量");
+    base::assert_eq_i64(keep_on_false(true), 4, "未移动分支");
+    base::assert_eq_i64(keep_on_false(false), 4, "未移动分支 false");
+    __test_end();
+}
+
+#[test]
+fn t_reassign_in_branches_restores() {
+    __test_begin("分支内重新赋值恢复可移动状态");
+    let mut s: str = "init".clone();
+    let flag: bool = true;
+    if flag {
+        s = "left".clone();
+    } else {
+        s = "right".clone();
+    }
+    base::assert_eq_i64(take_len(s), 4, "两分支都重新赋值后可再次使用");
+    __test_end();
+}
+
+fn __assert_hint(b: bool) {
+    if !b {
+        __panic("hint 不应失败");
+    }
+}

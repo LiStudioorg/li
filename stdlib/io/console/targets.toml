@@ -1,0 +1,8 @@
+# io/console 目标裁剪配置：控制台输出依赖宿主 write，裸机目标裁剪到字符串格式化辅助
+[prune]
+profile = "sys-hosted"
+keep_all = false
+keep = ["banner"]
+drop_on = ["bare-metal", "kernel"]
+unsupported = []
+notes = "裸机/内核保留 banner 等纯函数"

@@ -1,0 +1,8 @@
+# sys/process 目标裁剪配置：裸机/内核目标需要替换 __sys_time_ms 与 __sys_exit 的宿主实现
+[prune]
+profile = "sys-hosted"
+keep_all = false
+keep = ["env", "env_or", "env_exists", "env_i64", "now_ms"]
+drop_on = ["bare-metal", "kernel"]
+unsupported = ["wasi"]
+notes = "无进程概念的目标裁剪 exit；裸机目标需平台 ABI 提供 exit 实现"

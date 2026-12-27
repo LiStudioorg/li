@@ -1,0 +1,14 @@
+// test/unit 单元测试：验证测试框架自身可用（避免递归依赖，直接使用内建打点）
+
+use core::base;
+
+#[test]
+fn test_framework_contract() {
+    unit::begin("unit::framework_contract");
+    base::assert_eq_str(unit::framework_version(), "li-test/1.0", "框架版本");
+    unit::check(true, "条件为真应通过");
+    unit::check_eq_i64(2 + 2, 4, "整数断言");
+    unit::check_eq_str("a" + "b", "ab", "字符串断言");
+    unit::check_near(0.1 + 0.2, 0.3, 0.000001, "浮点断言");
+    unit::end();
+}

@@ -1,0 +1,5 @@
+[audit]
+package = "test/unit"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "仅调用安全内建测试原语与 core/base 断言，零 unsafe"

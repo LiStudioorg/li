@@ -1,0 +1,16 @@
+// 负例：关联函数（无 self）不能以 `p.new()` 方法形式调用（M2 impl）
+struct Point {
+    x: i64,
+}
+
+impl Point {
+    fn new(x: i64) -> Point {
+        return Point { x: x };
+    }
+}
+
+fn main() {
+    let p: Point = Point { x: 1 };
+    let q: Point = p.new(2);
+    __println_i64(q.x);
+}

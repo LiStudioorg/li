@@ -1,0 +1,8 @@
+[package]
+name = "error"
+kind = "lib"
+version = "0.1.0"
+description = "li 核心错误库：统一错误码与消息载体 Error"
+
+[deps]
+"core/base" = {}

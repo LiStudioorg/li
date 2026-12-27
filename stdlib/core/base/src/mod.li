@@ -1,0 +1,210 @@
+// =====================================================================
+// li 官方库 · core/base（核心基础库）
+// 职责：提供零依赖的断言函数与整数/字符串/浮点辅助函数。
+// 约束：本库为“安全库”，不包含任何 unsafe 块（由 CI 的 forbid 策略门禁保证）。
+// 语言子集：M1（i64/f64/bool/str/()/数组/结构体，无泛型、无 trait、无返回借用）。
+// =====================================================================
+
+/// 断言条件为真，否则以 `msg` 触发 panic（退出码 101）。
+pub fn assert_true(cond: bool, msg: str) {
+    if !cond {
+        __panic(msg);
+    }
+}
+
+/// 断言条件为假，否则以 `msg` 触发 panic。
+pub fn assert_false(cond: bool, msg: str) {
+    if cond {
+        __panic(msg);
+    }
+}
+
+/// 断言两个 i64 相等；失败时报告期望值与实际值。
+pub fn assert_eq_i64(actual: i64, expected: i64, msg: str) {
+    if actual != expected {
+        __panic(msg + "：期望 " + __str_from_i64(expected) + "，实际 " + __str_from_i64(actual));
+    }
+}
+
+/// 断言两个 i64 不相等。
+pub fn assert_ne_i64(actual: i64, unexpected: i64, msg: str) {
+    if actual == unexpected {
+        __panic(msg + "：不应等于 " + __str_from_i64(unexpected));
+    }
+}
+
+/// 断言 actual <= bound。
+pub fn assert_le_i64(actual: i64, bound: i64, msg: str) {
+    if actual > bound {
+        __panic(msg + "：应 <= " + __str_from_i64(bound) + "，实际 " + __str_from_i64(actual));
+    }
+}
+
+/// 断言 actual >= bound。
+pub fn assert_ge_i64(actual: i64, bound: i64, msg: str) {
+    if actual < bound {
+        __panic(msg + "：应 >= " + __str_from_i64(bound) + "，实际 " + __str_from_i64(actual));
+    }
+}
+
+/// 断言两个 bool 相等。
+pub fn assert_eq_bool(actual: bool, expected: bool, msg: str) {
+    if actual != expected {
+        __panic(msg + "：布尔值不相等");
+    }
+}
+
+/// 断言两个字符串相等（按 Unicode 标量逐字符比较）。
+/// 注意：M1 中 str 参与 `!=` 比较会被移动，因此失败消息只携带调用方提供的 `msg`。
+pub fn assert_eq_str(actual: str, expected: str, msg: str) {
+    if actual != expected {
+        __panic(msg + "：字符串内容不相等");
+    }
+}
+
+/// 断言浮点数在容差 eps 内相等（Na 不参与）。
+pub fn assert_near_f64(actual: f64, expected: f64, eps: f64, msg: str) {
+    let mut d: f64 = actual - expected;
+    if d < 0.0 {
+        d = -d;
+    }
+    if d > eps {
+        __panic(msg + "：期望 " + __str_from_f64(expected) + "，实际 " + __str_from_f64(actual));
+    }
+}
+
+/// 整数最小值。
+pub fn min_i64(a: i64, b: i64) -> i64 {
+    if a < b {
+        return a;
+    }
+    return b;
+}
+
+/// 整数最大值。
+pub fn max_i64(a: i64, b: i64) -> i64 {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+/// 整数绝对值（i64::MIN 保持原值，这是二进制补码的固有边界）。
+pub fn abs_i64(x: i64) -> i64 {
+    if x < 0 {
+        return -x;
+    }
+    return x;
+}
+
+/// 把 x 夹在 [lo, hi] 区间内。
+pub fn clamp_i64(x: i64, lo: i64, hi: i64) -> i64 {
+    if x < lo {
+        return lo;
+    }
+    if x > hi {
+        return hi;
+    }
+    return x;
+}
+
+/// 整数幂（快速幂，忽略溢出回绕为补码语义）。
+pub fn pow_i64(base: i64, exp: i64) -> i64 {
+    let mut result: i64 = 1;
+    let mut b: i64 = base;
+    let mut e: i64 = exp;
+    while e > 0 {
+        if e % 2 == 1 {
+            result = result * b;
+        }
+        b = b * b;
+        e = e / 2;
+    }
+    return result;
+}
+
+/// 最大公约数（欧几里得算法，参数取绝对值）。
+pub fn gcd_i64(a: i64, b: i64) -> i64 {
+    let mut x: i64 = abs_i64(a);
+    let mut y: i64 = abs_i64(b);
+    while y != 0 {
+        let t: i64 = x % y;
+        x = y;
+        y = t;
+    }
+    return x;
+}
+
+/// 字符串是否以 prefix 开头。
+pub fn str_starts_with(s: str, prefix: str) -> bool {
+    let n: i64 = prefix.len();
+    if n > s.len() {
+        return false;
+    }
+    let mut i: i64 = 0;
+    while i < n {
+        if s.slice(i, i + 1) != prefix.slice(i, i + 1) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// 字符串是否以 suffix 结尾。
+pub fn str_ends_with(s: str, suffix: str) -> bool {
+    let n: i64 = suffix.len();
+    let m: i64 = s.len();
+    if n > m {
+        return false;
+    }
+    let mut i: i64 = 0;
+    while i < n {
+        if s.slice(m - n + i, m - n + i + 1) != suffix.slice(i, i + 1) {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// 字符（单字符字符串）是否为十进制数字 '0'..'9'。
+pub fn is_digit_char(ch: str) -> bool {
+    if ch.len() != 1 {
+        return false;
+    }
+    let b: i64 = ch.byte_at(0);
+    return b >= 48 && b <= 57;
+}
+
+/// 把非负十进制数字字符串解析为 i64；非法字符返回 -1。
+pub fn parse_i64(s: str) -> i64 {
+    let n: i64 = s.len();
+    if n == 0 {
+        return -1;
+    }
+    let mut i: i64 = 0;
+    let mut neg: bool = false;
+    let first: i64 = s.byte_at(0);
+    if first == 45 {
+        // '-'
+        neg = true;
+        i = 1;
+        if n == 1 {
+            return -1;
+        }
+    }
+    let mut acc: i64 = 0;
+    while i < n {
+        let b: i64 = s.byte_at(i);
+        if b < 48 || b > 57 {
+            return -1;
+        }
+        acc = acc * 10 + (b - 48);
+        i = i + 1;
+    }
+    if neg {
+        return -acc;
+    }
+    return acc;
+}

@@ -1,0 +1,7 @@
+# ai/tensor 目标裁剪配置：纯计算库；GPU/NPU 目标改由专用内核实现（配置层面标记）
+[prune]
+profile = "ai-host"
+keep_all = true
+drop_on = ["8051", "avr", "m8k"]
+unsupported = []
+notes = "稠密 f64 张量为标量参考实现，所有后端可作为差分基准"

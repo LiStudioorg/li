@@ -1,0 +1,40 @@
+// sys/fs 单元测试：文件读写往返、错误路径与文本辅助
+
+use core::base;
+
+#[test]
+fn test_text_helpers() {
+    __test_begin("fs::text_helpers");
+    base::assert_eq_i64(count_lines(""), 0, "空串 0 行");
+    base::assert_eq_i64(count_lines("a"), 1, "单行无换行");
+    base::assert_eq_i64(count_lines("a\nb\nc"), 3, "三行");
+    base::assert_eq_i64(count_lines("a\nb\n"), 2, "末尾换行不额外计行");
+    __test_end();
+}
+
+#[test]
+fn test_write_read_roundtrip() {
+    __test_begin("fs::roundtrip");
+    let path: str = "build/.test_fs_probe.txt";
+    let rc: i64 = write_text(path.clone(), "li 文件测试\n第二行\n");
+    base::assert_eq_i64(rc, 0, "写入应成功");
+    let back: str = read_text(path);
+    base::assert_eq_i64(count_lines(back.clone()), 2, "行数");
+    base::assert_eq_str(back, "li 文件测试\n第二行\n", "读回内容一致");
+    let rc2: i64 = write_line("build/.test_fs_num.txt", "1234");
+    base::assert_eq_i64(rc2, 0, "写入数字文件");
+    base::assert_eq_i64(read_i64_or("build/.test_fs_num.txt", -99), 1234, "读回整数");
+    base::assert_eq_i64(read_i64_or("build/.test_fs_badnum.txt", -99), -99, "缺失文件回落");
+    __test_end();
+}
+
+#[test]
+fn test_missing_and_bad_path() {
+    __test_begin("fs::errors");
+    let missing: str = read_text("build/.test_fs_no_such_file_zzz.txt");
+    base::assert_eq_i64(missing.len(), 0, "缺失文件返回空串");
+    base::assert_eq_str(read_text_or("build/.test_fs_no_such_file_zzz.txt", "默认"), "默认", "read_text_or");
+    let rc: i64 = write_text("build/.test_fs_no_dir_zzz/f.txt", "x");
+    base::assert_eq_i64(rc, -1, "目录不存在时返回 -1");
+    __test_end();
+}

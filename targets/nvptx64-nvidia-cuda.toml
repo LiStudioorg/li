@@ -1,0 +1,20 @@
+# li 目标注册表条目：nvptx64-nvidia-cuda
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "nvptx64-nvidia-cuda"
+arch = "nvptx64"
+family = "gpu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "cubin-ptx"
+abi = "ptx-isa"
+tier = "M4"
+implemented = false
+features = ["ptx", "sm_80+", "simt"]
+std_profile = "gpu-kernel"
+packaging = "cubin"
+signing = "nvprune-codesign"
+description = "NVIDIA GPU（CUDA PTX/CUBIN 代码生成目标）"
+
+[link]
+static = true

@@ -1,0 +1,20 @@
+# li 目标注册表条目：armv7m-unknown-liteos-m
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "armv7m-unknown-liteos-m"
+arch = "arm"
+family = "cpu"
+os = "liteos-m"
+pointer_width = 32
+endian = "little"
+object_format = "elf"
+abi = "arm-none-eabi"
+tier = "M3"
+implemented = false
+features = ["thumb2", "no-fpu"]
+std_profile = "no_std"
+packaging = "bin"
+signing = "none"
+description = "鸿蒙 LiteOS-M 内核（Cortex-M 微控制器，无 std）"
+
+[link]
+static = true

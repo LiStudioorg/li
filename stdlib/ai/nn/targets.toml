@@ -1,0 +1,7 @@
+# ai/nn 目标裁剪配置：纯计算；资源受限目标通过 [features] 裁剪高精度泰勒项数（M2 实现）
+[prune]
+profile = "ai-host"
+keep_all = true
+drop_on = ["8051", "avr"]
+unsupported = []
+notes = "exp/ln 泰勒展开为纯 li 代码，不依赖 libm"

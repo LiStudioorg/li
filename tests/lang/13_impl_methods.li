@@ -1,0 +1,86 @@
+// M2 语言增量测试：结构体/枚举 `impl` 方法（`self` 按值、`&self` 只读借用）与关联函数
+use core::base;
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+impl Point {
+    fn new(x: i64, y: i64) -> Point {
+        return Point { x: x, y: y };
+    }
+
+    fn origin() -> Point {
+        return Point { x: 0, y: 0 };
+    }
+
+    fn sum(&self) -> i64 {
+        return self.x + self.y;
+    }
+
+    fn doubled(&self) -> i64 {
+        // 方法体内通过 self 调用同类其它方法
+        return self.sum() * 2;
+    }
+
+    fn with_x(&self, nx: i64) -> Point {
+        return Point { x: nx, y: self.y };
+    }
+
+    fn consume(self) -> i64 {
+        return self.x * 100 + self.y;
+    }
+}
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+impl Color {
+    fn code(self) -> i64 {
+        return match self {
+            Color::Red => 1,
+            Color::Green => 2,
+            Color::Blue => 3,
+        };
+    }
+}
+
+#[test]
+fn t_associated_functions() {
+    __test_begin("关联函数 Point::new / Point::origin");
+    let p: Point = Point::new(3, 4);
+    base::assert_eq_i64(p.sum(), 7, "new + sum");
+    let o: Point = Point::origin();
+    base::assert_eq_i64(o.sum(), 0, "origin");
+    __test_end();
+}
+
+#[test]
+fn t_methods_ref_and_chain() {
+    __test_begin("&self 方法、链式调用与借用接收者");
+    let p: Point = Point::new(3, 4);
+    base::assert_eq_i64(p.doubled(), 14, "方法调用其它方法");
+    let q: Point = p.with_x(10);
+    base::assert_eq_i64(q.sum(), 14, "with_x 返回新结构体");
+    base::assert_eq_i64(p.sum(), 7, "原值不变");
+    // 借用变量作为接收者调用 &self 方法
+    let r = &p;
+    base::assert_eq_i64(r.sum(), 7, "通过 &Point 调用方法");
+    __test_end();
+}
+
+#[test]
+fn t_method_value_self_and_enum_impl() {
+    __test_begin("按值 self 方法（移动接收者）与枚举方法");
+    let p: Point = Point::new(2, 5);
+    base::assert_eq_i64(p.consume(), 205, "按值 self 方法");
+    base::assert_eq_i64(Color::Blue.code(), 3, "Blue::code");
+    let c: Color = Color::Green;
+    base::assert_eq_i64(c.code(), 2, "枚举变量调用方法");
+    base::assert_eq_i64(c.code(), 2, "枚举是 Copy 可重复调用");
+    __test_end();
+}

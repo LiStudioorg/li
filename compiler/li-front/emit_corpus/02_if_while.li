@@ -1,0 +1,27 @@
+fn main() {
+    let mut i: i64 = 0;
+    let mut sum: i64 = 0;
+    while i < 10 {
+        i = i + 1;
+        if i == 3 {
+            continue;
+        }
+        if i > 8 {
+            break;
+        }
+        if i % 2 == 0 {
+            sum += i;
+        } else {
+            sum = sum + 1;
+        }
+    }
+    __println_i64(sum);
+    let mut k: i64 = 0;
+    loop {
+        k = k + 2;
+        if k >= 6 {
+            break;
+        }
+    }
+    __println_i64(k);
+}

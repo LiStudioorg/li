@@ -1,0 +1,10 @@
+// 负例：按值传参后再次使用实参
+fn take(s: str) -> i64 {
+    return s.len();
+}
+fn main() {
+    let s: str = "abc";
+    let a: i64 = take(s);
+    let b: i64 = take(s);
+    __println_i64(a + b);
+}

@@ -1,0 +1,10 @@
+[package]
+name = "grad"
+kind = "lib"
+version = "0.1.0"
+description = "li 官方 AI 库：损失函数、解析梯度、数值梯度校验、SGD 更新与线性回归训练"
+
+[deps]
+"core/base" = {}
+"core/mem" = {}
+"ai/tensor" = {}

@@ -1,0 +1,98 @@
+// 语言特性测试：分支、循环、break/continue、if 表达式、提前 return、作用域遮蔽
+use core::base;
+
+fn classify(n: i64) -> str {
+    if n < 0 {
+        return "负数";
+    } else if n == 0 {
+        return "零";
+    } else if n < 10 {
+        return "小";
+    }
+    return "大";
+}
+
+fn pick(flag: bool) -> i64 {
+    let v: i64 = if flag { 10 } else { 20 };
+    return v;
+}
+
+fn find_first_ge(xs: &[i64], bound: i64) -> i64 {
+    let mut i: i64 = 0;
+    while i < xs.len() {
+        if xs[i] >= bound {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+#[test]
+fn t_if_chains() {
+    __test_begin("分支与 if 表达式");
+    base::assert_eq_str(classify(-5), "负数", "负数分支");
+    base::assert_eq_str(classify(0), "零", "零分支");
+    base::assert_eq_str(classify(7), "小", "小分支");
+    base::assert_eq_str(classify(99), "大", "大分支");
+    base::assert_eq_i64(pick(true), 10, "if 表达式真");
+    base::assert_eq_i64(pick(false), 20, "if 表达式假");
+    let xs1: [i64] = [5, 8, 12, 3];
+    let xs2: [i64] = [1, 2];
+    base::assert_eq_i64(find_first_ge(&xs1, 10), 2, "借用数组参数");
+    base::assert_eq_i64(find_first_ge(&xs2, 10), -1, "未找到返回 -1");
+    let x: i64 = 1;
+    let x: i64 = x + 1;
+    base::assert_eq_i64(x, 2, "变量遮蔽");
+    __test_end();
+}
+
+#[test]
+fn t_loops() {
+    __test_begin("循环与跳转");
+    let mut sum: i64 = 0;
+    let mut i: i64 = 1;
+    while i <= 100 {
+        sum = sum + i;
+        i = i + 1;
+    }
+    base::assert_eq_i64(sum, 5050, "while 求和");
+
+    // continue 跳过偶数，只累加奇数
+    let mut odd_sum: i64 = 0;
+    let mut j: i64 = 0;
+    while j < 10 {
+        j = j + 1;
+        if j % 2 == 0 {
+            continue;
+        }
+        odd_sum = odd_sum + j;
+    }
+    base::assert_eq_i64(odd_sum, 25, "continue 过滤偶数");
+
+    let mut k: i64 = 0;
+    loop {
+        k = k + 1;
+        if k >= 6 {
+            break;
+        }
+    }
+    base::assert_eq_i64(k, 6, "loop + break");
+
+    // 嵌套循环：break 只跳出内层
+    let mut count: i64 = 0;
+    let mut a: i64 = 0;
+    while a < 3 {
+        let mut b: i64 = 0;
+        loop {
+            b = b + 1;
+            if b == 3 {
+                break;
+            }
+            count = count + 1;
+        }
+        a = a + 1;
+    }
+    base::assert_eq_i64(count, 6, "嵌套 break 仅退出内层");
+    __test_end();
+}

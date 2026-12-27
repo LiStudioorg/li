@@ -1,0 +1,20 @@
+# li 目标注册表条目：x86_64-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "x86_64-unknown-linux-gnu"
+arch = "x86_64"
+family = "cpu"
+os = "linux"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "sysv-lp64"
+tier = "M2"
+implemented = true
+features = ["sse2", "avx2", "lp64"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "x86-64 Linux 原生后端：自研 x86-64 机器码编码器 + ELF64 对象生成 + 自研 ELF 链接器（静态可执行、syscall 直调，M2 已实现）"
+
+[link]
+static = true

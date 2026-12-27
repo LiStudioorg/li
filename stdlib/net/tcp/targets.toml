@@ -1,0 +1,8 @@
+# net/tcp 目标裁剪配置：无网络栈的目标整体裁剪，仅保留地址解析纯函数
+[prune]
+profile = "sys-hosted"
+keep_all = false
+keep = ["parse_host_port"]
+drop_on = ["bare-metal", "kernel", "embedded-linux"]
+unsupported = ["wasi", "uefi"]
+notes = "裸机/内核/嵌入式 Linux 默认裁剪网络栈；HostPort 结构体随解析函数保留"

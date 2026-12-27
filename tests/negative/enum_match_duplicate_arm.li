@@ -1,0 +1,15 @@
+// 负例：match 重复覆盖同一枚举变体，必须报“重复分支”（M2）
+enum Color {
+    Red,
+    Green,
+}
+
+fn main() {
+    let c: Color = Color::Red;
+    let x: i64 = match c {
+        Color::Red => 1,
+        Color::Red => 2,
+        _ => 3,
+    };
+    __println_i64(x);
+}

@@ -1,0 +1,8 @@
+[package]
+name = "unit"
+kind = "lib"
+version = "0.1.0"
+description = "li 官方测试库：统一测试用例打点与断言封装（基于内建 __test_begin/__test_end 与 core/base）"
+
+[deps]
+"core/base" = {}

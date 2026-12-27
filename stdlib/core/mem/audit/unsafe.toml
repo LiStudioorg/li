@@ -1,0 +1,5 @@
+[audit]
+package = "core/mem"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "零 unsafe 块；仅数组操作与内建 __panic"

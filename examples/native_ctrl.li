@@ -1,0 +1,41 @@
+// M2 原生示例：在 x86-64 原生后端验证 M2 语言增量
+//   - 十六进制 0x / 二进制 0b 字面量与下划线分隔
+//   - for i in a..b 区间循环（左闭右开，支持 break/continue）
+//   - 解引用表达式 *（读取标量借用）
+// 用 `li build examples/native_ctrl.li --target x86_64-unknown-linux-gnu -o build/native_ctrl`
+// 构建后可直接在本机运行；与 `li run examples/native_ctrl.li` 输出逐字节一致。
+
+fn sum_range(lo: i64, hi: i64) -> i64 {
+    let mut s: i64 = 0;
+    for i in lo..hi {
+        s = s + i;
+    }
+    return s;
+}
+
+fn main() -> i64 {
+    __println("M2 原生子集验证");
+    let a: i64 = 0x10;
+    let b: i64 = 0b1010;
+    let c: i64 = 0xFF_FF;
+    __println_i64(a);
+    __println_i64(b);
+    __println_i64(c);
+    let mut total: i64 = 0;
+    for i in 1..8 {
+        if i == 3 {
+            continue;
+        }
+        total = total + i;
+        if i == 6 {
+            break;
+        }
+    }
+    __println_i64(total);
+    __println_i64(sum_range(0, 100));
+    let y: i64 = 42;
+    let r = &y;
+    __println_i64(*r);
+    __println_i64(-9223372036854775807 - 1);
+    return 0;
+}

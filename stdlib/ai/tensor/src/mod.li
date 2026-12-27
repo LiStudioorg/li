@@ -1,0 +1,291 @@
+// =====================================================================
+// li 官方库 · ai/tensor（张量库）
+// 职责：稠密行主序张量 Tensor{shape:[i64], data:[f64]} 及元素级运算、矩阵乘法、转置、归约。
+// 实现：纯 li 代码（无浮点数学内建依赖），零 unsafe。
+// M1 限制：不校验 shape 维度上限；tensor_from 会校验 shape 元素总数与数据长度一致。
+// =====================================================================
+use core::base;
+
+/// 行主序稠密张量。
+pub struct Tensor {
+    shape: [i64],
+    data: [f64],
+}
+
+/// 空 f64 数组（M1 不能写 `[]`）。
+fn empty_f64() -> [f64] {
+    let mut a: [f64] = [0.0];
+    a.pop();
+    return a;
+}
+
+/// 计算 shape 对应元素总数（各维乘积）；出现负数维或超过 1 亿元素则 panic。
+pub fn numel(shape: &[i64]) -> i64 {
+    let mut n: i64 = 1;
+    let mut i: i64 = 0;
+    while i < shape.len() {
+        let d: i64 = shape[i];
+        if d < 0 {
+            __panic("tensor::numel：shape 含负数维");
+        }
+        n = n * d;
+        i = i + 1;
+    }
+    if n < 0 || n > 100000000 {
+        __panic("tensor::numel：元素总数溢出或过大");
+    }
+    return n;
+}
+
+/// 全 0 张量。
+pub fn tensor_zeros(shape: [i64]) -> Tensor {
+    let n: i64 = numel(&shape);
+    let mut d: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < n {
+        d.push(0.0);
+        i = i + 1;
+    }
+    return Tensor { shape: shape, data: d };
+}
+
+/// 全 1 张量。
+pub fn tensor_ones(shape: [i64]) -> Tensor {
+    let n: i64 = numel(&shape);
+    let mut d: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < n {
+        d.push(1.0);
+        i = i + 1;
+    }
+    return Tensor { shape: shape, data: d };
+}
+
+/// 由数据与形状构造张量；数据长度必须等于 numel(shape)。
+pub fn tensor_from(data: [f64], shape: [i64]) -> Tensor {
+    let n: i64 = numel(&shape);
+    if data.len() != n {
+        __panic("tensor::tensor_from：数据长度与 shape 不一致");
+    }
+    return Tensor { shape: shape, data: data };
+}
+
+/// 张量阶数（shape 长度）。
+pub fn tensor_rank(t: &Tensor) -> i64 {
+    return t.shape.len();
+}
+
+/// 张量元素总数。
+pub fn tensor_len(t: &Tensor) -> i64 {
+    return t.data.len();
+}
+
+/// 复制一份 shape。
+pub fn tensor_shape(t: &Tensor) -> [i64] {
+    return t.shape.clone();
+}
+
+/// 复制一份底层数据。
+pub fn tensor_data(t: &Tensor) -> [f64] {
+    return t.data.clone();
+}
+
+/// 扁平下标读取。
+pub fn tensor_get(t: &Tensor, idx: i64) -> f64 {
+    if idx < 0 || idx >= t.data.len() {
+        __panic("tensor::tensor_get：下标越界");
+    }
+    return t.data[idx];
+}
+
+/// 二维下标读取（仅对 rank >= 2 的第 0/1 维布局）。
+pub fn tensor_get2(t: &Tensor, r: i64, c: i64) -> f64 {
+    if t.shape.len() < 2 {
+        __panic("tensor::tensor_get2：需要至少二维张量");
+    }
+    let rows: i64 = t.shape[0];
+    let cols: i64 = t.shape[1];
+    if r < 0 || r >= rows || c < 0 || c >= cols {
+        __panic("tensor::tensor_get2：行列下标越界");
+    }
+    return t.data[r * cols + c];
+}
+
+/// 所有元素之和。
+pub fn tensor_sum(t: &Tensor) -> f64 {
+    let mut s: f64 = 0.0;
+    let mut i: i64 = 0;
+    while i < t.data.len() {
+        s = s + t.data[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+/// 所有元素均值（空张量 panic）。
+pub fn tensor_mean(t: &Tensor) -> f64 {
+    let n: i64 = t.data.len();
+    if n == 0 {
+        __panic("tensor::tensor_mean：空张量");
+    }
+    let nf: f64 = n as f64;
+    return tensor_sum(t) / nf;
+}
+
+/// 逐元素相加（要求两者 numel 相同；结果 shape 取 a）。
+pub fn tensor_add(a: &Tensor, b: &Tensor) -> Tensor {
+    let n: i64 = a.data.len();
+    if n != b.data.len() {
+        __panic("tensor::tensor_add：形状元素数不一致");
+    }
+    let mut d: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < n {
+        d.push(a.data[i] + b.data[i]);
+        i = i + 1;
+    }
+    return Tensor { shape: a.shape.clone(), data: d };
+}
+
+/// 逐元素相减（a - b）。
+pub fn tensor_sub(a: &Tensor, b: &Tensor) -> Tensor {
+    let n: i64 = a.data.len();
+    if n != b.data.len() {
+        __panic("tensor::tensor_sub：形状元素数不一致");
+    }
+    let mut d: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < n {
+        d.push(a.data[i] - b.data[i]);
+        i = i + 1;
+    }
+    return Tensor { shape: a.shape.clone(), data: d };
+}
+
+/// 标量乘法。
+pub fn tensor_scale(t: &Tensor, s: f64) -> Tensor {
+    let n: i64 = t.data.len();
+    let mut d: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < n {
+        d.push(t.data[i] * s);
+        i = i + 1;
+    }
+    return Tensor { shape: t.shape.clone(), data: d };
+}
+
+/// 一维点积（两扁平数据逐元素乘再求和；要求长度相同）。
+pub fn tensor_dot(a: &Tensor, b: &Tensor) -> f64 {
+    let n: i64 = a.data.len();
+    if n != b.data.len() {
+        __panic("tensor::tensor_dot：长度不一致");
+    }
+    let mut s: f64 = 0.0;
+    let mut i: i64 = 0;
+    while i < n {
+        s = s + a.data[i] * b.data[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+/// 二维矩阵乘法：a[m,k] × b[k,n] → out[m,n]。
+pub fn tensor_matmul(a: &Tensor, b: &Tensor) -> Tensor {
+    if a.shape.len() != 2 || b.shape.len() != 2 {
+        __panic("tensor::tensor_matmul：仅支持二维矩阵");
+    }
+    let m: i64 = a.shape[0];
+    let k: i64 = a.shape[1];
+    let k2: i64 = b.shape[0];
+    let n: i64 = b.shape[1];
+    if k != k2 {
+        __panic("tensor::tensor_matmul：内维不一致（a 的列数 != b 的行数）");
+    }
+    let mut d: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < m {
+        let mut j: i64 = 0;
+        while j < n {
+            let mut acc: f64 = 0.0;
+            let mut p: i64 = 0;
+            while p < k {
+                acc = acc + a.data[i * k + p] * b.data[p * n + j];
+                p = p + 1;
+            }
+            d.push(acc);
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    return Tensor { shape: [m, n], data: d };
+}
+
+/// 二维转置：t[m,n] → out[n,m]。
+pub fn tensor_transpose2(t: &Tensor) -> Tensor {
+    if t.shape.len() != 2 {
+        __panic("tensor::tensor_transpose2：仅支持二维矩阵");
+    }
+    let m: i64 = t.shape[0];
+    let n: i64 = t.shape[1];
+    let mut d: [f64] = empty_f64();
+    let mut j: i64 = 0;
+    while j < n {
+        let mut i: i64 = 0;
+        while i < m {
+            d.push(t.data[i * n + j]);
+            i = i + 1;
+        }
+        j = j + 1;
+    }
+    return Tensor { shape: [n, m], data: d };
+}
+
+/// 变形（共享同一份数据副本，仅改变 shape；元素总数必须一致）。
+pub fn tensor_reshape(t: &Tensor, shape: [i64]) -> Tensor {
+    let n: i64 = numel(&shape);
+    if n != t.data.len() {
+        __panic("tensor::tensor_reshape：元素总数不一致");
+    }
+    return Tensor { shape: shape, data: t.data.clone() };
+}
+
+/// 扁平最大值的下标（空张量 panic）。
+pub fn tensor_argmax(t: &Tensor) -> i64 {
+    let n: i64 = t.data.len();
+    if n == 0 {
+        __panic("tensor::tensor_argmax：空张量");
+    }
+    let mut best: i64 = 0;
+    let mut i: i64 = 1;
+    while i < n {
+        if t.data[i] > t.data[best] {
+            best = i;
+        }
+        i = i + 1;
+    }
+    return best;
+}
+
+/// 两张量是否逐元素在 eps 内接近（要求元素数一致）。
+pub fn tensors_close(a: &Tensor, b: &Tensor, eps: f64) -> bool {
+    if a.data.len() != b.data.len() {
+        return false;
+    }
+    let mut i: i64 = 0;
+    while i < a.data.len() {
+        let mut d: f64 = a.data[i] - b.data[i];
+        if d < 0.0 {
+            d = -d;
+        }
+        if d > eps {
+            return false;
+        }
+        i = i + 1;
+    }
+    return true;
+}
+
+/// 让 base 依赖被实际使用：确保基础断言符号可解析（库内自检）。
+pub fn self_check() -> bool {
+    return base::max_i64(1, 2) == 2;
+}

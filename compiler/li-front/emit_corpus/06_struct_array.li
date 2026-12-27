@@ -1,0 +1,21 @@
+struct Pair {
+    a: i64,
+    s: str,
+}
+
+const TAG: str = "tag";
+
+fn main() {
+    let mut arr: [i64] = [1];
+    arr.pop();
+    arr.push(2);
+    arr.push(3);
+    let n: i64 = arr.len();
+    __println_i64(n);
+    __println_i64(arr[0] + arr[1]);
+    let ps: [Pair] = [Pair { a: 7, s: "x" }];
+    let p: Pair = ps[0];
+    __println_i64(p.a);
+    let q: str = p.s.clone();
+    __print(q + TAG + "\n");
+}

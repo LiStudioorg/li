@@ -1,0 +1,10 @@
+# sys/process 不安全审计清单（与 `li audit libs/sys/process` 输出一致）
+[audit]
+package = "sys/process"
+unsafe_blocks = 2
+policy = "warn"
+public_unsafe_fns = 0
+
+[blocks]
+"sys.process.exit" = "reason=结束进程必须触发宿主退出系统调用; invariant=调用后进程终止"
+"sys.process.time_ms" = "reason=读取宿主时钟需要系统调用; invariant=返回值非负且不改变 li 状态"

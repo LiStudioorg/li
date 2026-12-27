@@ -1,0 +1,19 @@
+// 关键字、运算符与分隔符全表
+fn let_mut_if_else() { let mut x = 1; if x == 1 { x += 2; } else { x -= 1; } }
+pub struct S { a: i64, b: bool }
+enum E { A, B }
+impl S { fn f(&self) -> i64 { return self.a; } }
+const C: i64 = 0xFF + 0b1010;
+unsafe fn u() {}
+use a::b::c;
+mod m;
+while true { break; continue; }
+loop { break; }
+for i in 0..10 { let _ = i; }
+match x { _ => {} }
+let y = x as i64;
+let z = !true && false || true;
+let w = x != 1; let l = x <= 2; let g = x >= 3; let sh = x << 1 >> 1;
+let p = x % 2; let q = x & 1; let r = x | 1; let s = x ^ 1;
+x *= 2; x /= 2; x %= 2; x += 1; x -= 1;
+#tag() -> () => {}

@@ -1,0 +1,20 @@
+# li 目标注册表条目：powerpc-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "powerpc-unknown-linux-gnu"
+arch = "powerpc"
+family = "cpu"
+os = "linux"
+pointer_width = 32
+endian = "big"
+object_format = "elf"
+abi = "ppc32"
+tier = "M4"
+implemented = false
+features = ["altivec"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "PowerPC 32 位大端 Linux"
+
+[link]
+static = true

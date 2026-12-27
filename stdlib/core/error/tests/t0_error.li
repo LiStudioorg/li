@@ -1,0 +1,42 @@
+// core/error 单元测试
+use core::base;
+
+
+#[test]
+fn test_ok_err() {
+    __test_begin("error::ok_err");
+    let a = ok();
+    base::assert_eq_bool(is_ok(&a), true, "ok 应为成功");
+    base::assert_eq_bool(is_err(&a), false, "ok 不是失败");
+    let b = err(2, "文件不存在");
+    base::assert_eq_bool(is_err(&b), true, "err 应为失败");
+    base::assert_eq_i64(code(&b), 2, "错误码");
+    base::assert_eq_str(message(&b), "文件不存在", "错误消息");
+    __test_end();
+}
+
+#[test]
+fn test_format_wrap() {
+    __test_begin("error::format_wrap");
+    let e = err(1, "参数为空");
+    base::assert_eq_str(to_string(&e), "[1] 参数为空", "to_string");
+    let w = wrap(&e, "打开配置");
+    base::assert_eq_i64(code(&w), 1, "包装后错误码不变");
+    base::assert_eq_str(message(&w), "打开配置: 参数为空", "包装后消息");
+    base::assert_eq_str(kind_name(0), "ok", "kind ok");
+    base::assert_eq_str(kind_name(-5), "system", "kind system");
+    base::assert_eq_str(kind_name(1), "invalid_argument", "kind invalid");
+    base::assert_eq_str(kind_name(2), "not_found", "kind not_found");
+    base::assert_eq_str(kind_name(99), "application", "kind app");
+    __test_end();
+}
+
+#[test]
+fn test_expect_ok() {
+    __test_begin("error::expect_ok");
+    let a = ok();
+    expect_ok(&a, "应当成功");
+    base::assert_eq_i64(non_zero_or(-3), 1, "依赖 base::max_i64");
+    base::assert_eq_i64(non_zero_or(8), 8, "max 保留大值");
+    __test_end();
+}

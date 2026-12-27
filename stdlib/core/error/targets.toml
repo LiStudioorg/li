@@ -1,0 +1,6 @@
+# core/error 目标裁剪配置：纯计算库，全目标保留
+[prune]
+profile = "core-pure"
+keep_all = true
+drop_on = []
+unsupported = []

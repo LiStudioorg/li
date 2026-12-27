@@ -1,0 +1,8 @@
+// 负例：共享借用存活期间不能再取 &mut（独占性）（M2）
+fn main() {
+    let mut a: i64 = 1;
+    let b = &a;
+    let r = &mut a;
+    *r = 2;
+    __println_i64(*b);
+}

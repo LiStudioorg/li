@@ -1,0 +1,10 @@
+[package]
+name = "nn"
+kind = "lib"
+version = "0.1.0"
+description = "li 官方 AI 库：神经网络基础运算（exp/ln/sqrt/激活/softmax/线性层/交叉熵），纯 li 实现"
+
+[deps]
+"core/base" = {}
+"core/mem" = {}
+"ai/tensor" = {}

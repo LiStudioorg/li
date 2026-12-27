@@ -1,0 +1,26 @@
+// 斐波那契：递归与循环两种写法
+fn fib(n: i64) -> i64 {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn fib_iter(n: i64) -> i64 {
+    let mut a: i64 = 0;
+    let mut b: i64 = 1;
+    let mut i: i64 = 0;
+    while i < n {
+        let t: i64 = a + b;
+        a = b;
+        b = t;
+        i = i + 1;
+    }
+    return a;
+}
+
+fn main() -> i64 {
+    __println_i64(fib(10));
+    __println_i64(fib_iter(30));
+    return 0;
+}

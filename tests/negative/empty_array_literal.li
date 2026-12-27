@@ -1,0 +1,5 @@
+// 负例：空数组字面量
+fn main() {
+    let a = [];
+    __println_i64(a.len());
+}

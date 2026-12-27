@@ -1,0 +1,20 @@
+# li 目标注册表条目：amdgcn-amd-rdna
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "amdgcn-amd-rdna"
+arch = "amdgcn"
+family = "gpu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "amdgpu-hsa"
+abi = "hsa"
+tier = "M4"
+implemented = false
+features = ["rdna", "wave32"]
+std_profile = "gpu-kernel"
+packaging = "hsaco"
+signing = "none"
+description = "AMD GPU · RDNA 图形架构"
+
+[link]
+static = true

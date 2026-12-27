@@ -1,0 +1,7 @@
+# platform/abi 目标裁剪配置：全目标保留；多数据模型目标在 M2 引入数据模型参数化
+[prune]
+profile = "core-pure"
+keep_all = true
+drop_on = []
+unsupported = []
+notes = "M1 仅实现 LP64 目标；32 位/16 位目标常量待对应后端实现时参数化"

@@ -1,0 +1,8 @@
+# core/base 目标裁剪配置
+# base 是纯计算库（零系统调用、零 unsafe），所有目标都可全量保留。
+[prune]
+profile = "core-pure"
+keep_all = true
+drop_on = []
+unsupported = []
+notes = "纯函数库，无平台依赖，适用于裸机/内核/嵌入式/GPU 等全部目标配置"

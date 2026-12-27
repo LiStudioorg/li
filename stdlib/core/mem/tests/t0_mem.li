@@ -1,0 +1,61 @@
+// core/mem 单元测试
+use core::base;
+
+
+#[test]
+fn test_construct_and_sum() {
+    __test_begin("mem::construct_sum");
+    let z = zeros_i64(4);
+    base::assert_eq_i64(z.len(), 4, "zeros 长度");
+    base::assert_eq_i64(sum_i64(&z), 0, "zeros 求和");
+    let f = filled_i64(5, 3);
+    base::assert_eq_i64(sum_i64(&f), 15, "filled 求和");
+    let zf = zeros_f64(3);
+    base::assert_near_f64(sum_f64(&zf), 0.0, 0.000001, "zeros_f64 求和");
+    let ff: [f64] = [1.5, 2.5, 4.0];
+    base::assert_near_f64(sum_f64(&ff), 8.0, 0.000001, "sum_f64");
+    __test_end();
+}
+
+#[test]
+fn test_search_and_stats() {
+    __test_begin("mem::search_stats");
+    let a: [i64] = [4, 8, 15, 16, 23, 42];
+    base::assert_eq_i64(max_i64_of(&a), 42, "max_i64_of");
+    base::assert_eq_i64(index_of_i64(&a, 15), 2, "index_of 命中");
+    base::assert_eq_i64(index_of_i64(&a, 99), -1, "index_of 未命中");
+    base::assert_eq_bool(contains_i64(&a, 23), true, "contains 命中");
+    base::assert_eq_bool(contains_i64(&a, 24), false, "contains 未命中");
+    let f: [f64] = [-1.5, 7.25, 3.0];
+    base::assert_near_f64(max_f64_of(&f), 7.25, 0.000001, "max_f64_of");
+    __test_end();
+}
+
+#[test]
+fn test_transform() {
+    __test_begin("mem::transform");
+    let a: [i64] = [3, 1, 4, 1, 5];
+    let b: [i64] = [9, 2, 6];
+    let c = concat_i64(&a, &b);
+    base::assert_eq_i64(c.len(), 8, "concat 长度");
+    base::assert_eq_i64(c[5], 9, "concat 元素");
+    let s = slice_i64(&c, 2, 6);
+    base::assert_eq_i64(s.len(), 4, "slice 长度");
+    base::assert_eq_i64(s[0], 4, "slice 首元素");
+    let s2 = slice_i64(&c, -3, 100);
+    base::assert_eq_i64(s2.len(), 8, "slice 越界夹紧");
+    let r = reversed_i64(&a);
+    base::assert_eq_i64(r[0], 5, "reversed 首元素");
+    base::assert_eq_i64(r[4], 3, "reversed 末元素");
+    let sorted = sort_copy_i64(&a);
+    base::assert_eq_i64(sorted[0], 1, "排序首元素");
+    base::assert_eq_i64(sorted[4], 5, "排序末元素");
+    base::assert_eq_i64(binary_search_i64(&sorted, 4), 3, "二分命中（排序后 [1,1,3,4,5]，4 在下标 3）");
+    base::assert_eq_i64(binary_search_i64(&sorted, 7), -1, "二分未命中");
+    let filtered = filter_ge_i64(&a, 3);
+    base::assert_eq_i64(filtered.len(), 3, "filter 长度");
+    let aff = affine_i64(&a, 2, 1);
+    base::assert_eq_i64(aff[0], 7, "affine 首元素");
+    base::assert_eq_i64(aff[4], 11, "affine 末元素");
+    __test_end();
+}

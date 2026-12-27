@@ -1,0 +1,51 @@
+// net/tcp 单元测试：地址解析（纯函数）与可选的回环回显（由 LI_TEST_TCP_PORT 注入）
+
+use core::base;
+
+#[test]
+fn test_parse_host_port() {
+    __test_begin("tcp::parse_host_port");
+    let a = parse_host_port("127.0.0.1:8080");
+    base::assert_eq_bool(a.valid, true, "合法 IPv4");
+    base::assert_eq_str(a.host.clone(), "127.0.0.1", "host");
+    base::assert_eq_i64(a.port, 8080, "port");
+    let b = parse_host_port("example.com:443");
+    base::assert_eq_bool(b.valid, true, "域名");
+    base::assert_eq_str(b.host.clone(), "example.com", "域名 host");
+    base::assert_eq_i64(b.port, 443, "443");
+    let c = parse_host_port("::1:9000");
+    base::assert_eq_bool(c.valid, true, "末冒号分隔");
+    base::assert_eq_str(c.host.clone(), "::1", "IPv6 字面量 host");
+    base::assert_eq_i64(c.port, 9000, "9000");
+    let d = parse_host_port("no-port");
+    base::assert_eq_bool(d.valid, false, "缺少端口");
+    let e = parse_host_port("host:99999");
+    base::assert_eq_bool(e.valid, false, "端口越界");
+    let f = parse_host_port("host:12a");
+    base::assert_eq_bool(f.valid, false, "端口非数字");
+    base::assert_eq_bool(tcp_self_check(), true, "self_check");
+    __test_end();
+}
+
+#[test]
+fn test_echo_loopback() {
+    __test_begin("tcp::echo_loopback");
+    // 端口由测试编排脚本启动的回显服务注入；未设置时仅验证解析函数
+    let port_s: str = __env("LI_TEST_TCP_PORT");
+    if port_s.len() == 0 {
+        let p = parse_host_port("127.0.0.1:7");
+        base::assert_eq_i64(p.port, 7, "未注入端口时验证解析");
+    } else {
+        let port: i64 = base::parse_i64(port_s);
+        let conn: i64 = connect("127.0.0.1", port);
+        base::assert_true(conn >= 0, "连接回环回显服务失败");
+        let n: i64 = send(conn, "ping-li");
+        base::assert_eq_i64(n, 7, "发送字节数");
+        let r: str = recv(conn, 64);
+        base::assert_eq_str(r, "ping-li", "回显内容");
+        base::assert_eq_i64(close(conn), 0, "关闭连接");
+        let r2: str = request_once("127.0.0.1", port, "hello-tcp", 64);
+        base::assert_eq_str(r2, "hello-tcp", "request_once 响应");
+    }
+    __test_end();
+}

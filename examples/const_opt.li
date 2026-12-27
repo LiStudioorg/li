@@ -1,0 +1,25 @@
+// M2 示例：const 常量项 + LIR 优化器 v1（常量折叠/代数化简/死代码消除）综合演示
+// 用 `li build examples/const_opt.li -v` 可看到 `[优化] -O1：…` 统计；`-O0` 可关闭优化做对比。
+const FACTOR: i64 = 3;
+const LIMIT: i64 = 4;
+const TAG: str = "const+opt";
+
+fn mix(n: i64) -> i64 {
+    // n * 1 + 0 会被代数化简为 n；常量表达式 FACTOR * 2 + 1 会被折叠为 7
+    let a: i64 = n * 1 + 0;
+    let b: i64 = a + (FACTOR * 2 + 1);
+    let dead: i64 = 12345 * 6789; // 未被使用：死代码消除
+    return b;
+}
+
+fn main() -> i64 {
+    __println(TAG);
+    __println_i64(1 + 2 * 3);
+    __println_i64(mix(5));
+    let mut s: i64 = 0;
+    for i in 0..LIMIT {
+        s = s + i;
+    }
+    __println_i64(s);
+    return 0;
+}

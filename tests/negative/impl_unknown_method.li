@@ -1,0 +1,15 @@
+// 负例：调用结构体不存在的方法，必须报“没有方法”（M2 impl）
+struct Point {
+    x: i64,
+}
+
+impl Point {
+    fn get(&self) -> i64 {
+        return self.x;
+    }
+}
+
+fn main() {
+    let p: Point = Point { x: 1 };
+    __println_i64(p.missing());
+}

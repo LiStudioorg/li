@@ -1,0 +1,2440 @@
+// =====================================================================
+// li 自举前端 · IR/字节码发射器（M3.3 最小核心子集）
+// 输入：种子兼容的规范 AST 转储文本（`li ast` 格式）；输出：与种子
+// `li build -O0 --target bytecode` + `li vm --disasm` 逐字节一致的
+// 字节码反汇编清单（函数序列表头 + 每函数指令与字节偏移）。
+// 状态按值打包进字符串：
+//   st = vreg | label | locals | strings | loops | maxst
+//      locals  = 记录 `name|slot|ty;`
+//      strings = `数量\x05s0\x05s1...`（局部字符串池）
+//      loops   = 记录 `breakL:contL:used;`
+//   res = body + "\x01" + ...（见各函数注释）
+// 指令记录：`大小\x03种类\x03参数\x03文本\x04`
+//   种类 n 普通 / j 跳转（参数=标签号）/ c 调用（参数=符号）/ s 字符串常数（参数=局部池下标）
+// 支持子集：单文件顶层 fn；i64/bool/str；let/赋值/表达式语句/return；
+//   常量、局部变量、一元负号与逻辑非、算术/比较/逻辑/位运算、用户函数调用、
+//   内建 __print/__println/__print_i64/__println_i64/__str_from_i64、
+//   if/else、while、loop、break、continue、block 尾表达式。
+// =====================================================================
+
+const ASC_TABLE: str = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2A\x2B\x2C\x2D\x2E\x2F\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3A\x3B\x3C\x3D\x3E\x3F\x40\x41\x42\x43\x44\x45\x46\x47\x48\x49\x4A\x4B\x4C\x4D\x4E\x4F\x50\x51\x52\x53\x54\x55\x56\x57\x58\x59\x5A\x5B\x5C\x5D\x5E\x5F\x60\x61\x62\x63\x64\x65\x66\x67\x68\x69\x6A\x6B\x6C\x6D\x6E\x6F\x70\x71\x72\x73\x74\x75\x76\x77\x78\x79\x7A\x7B\x7C\x7D\x7E\x7F";
+const CP_TABLE2: str = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8A\x8B\x8C\x8D\x8E\x8F\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9D\x9E\x9F\xA0\xA1\xA2\xA3\xA4\xA5\xA6\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF\xB0\xB1\xB2\xB3\xB4\xB5\xB6\xB7\xB8\xB9\xBA\xBB\xBC\xBD\xBE\xBF\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF";
+
+// ---------------------------------------------------------------------
+// 基础文本工具（全部按字符下标）
+// ---------------------------------------------------------------------
+fn ch(s: str, i: i64) -> str {
+    return __str_slice(s, i, i + 1);
+}
+
+fn code_at(s: str, i: i64) -> i64 {
+    let b: i64 = __str_ord(s, i);
+    if b < 128 { return b; }
+    return -1;
+}
+
+fn rfind_c(s: str, code: i64) -> i64 {
+    let mut i: i64 = s.len() - 1;
+    while i >= 0 {
+        if code_at(s.clone(), i) == code { return i; }
+        i = i - 1;
+    }
+    return -1;
+}
+
+fn find_c(s: str, code: i64) -> i64 {
+    let n: i64 = s.len();
+    let mut i: i64 = 0;
+    while i < n {
+        if code_at(s.clone(), i) == code { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn hexu(d: i64) -> str {
+    let t: str = "0123456789ABCDEF";
+    return __str_slice(t, d, d + 1);
+}
+
+fn hex_low(d: i64) -> str {
+    let t: str = "0123456789abcdef";
+    return __str_slice(t, d, d + 1);
+}
+
+fn hex2(v: i64) -> str {
+    return hex_low(v / 16) + hex_low(v - (v / 16) * 16);
+}
+
+fn hex4(v: i64) -> str {
+    let mut x: i64 = v;
+    let d3: i64 = x % 16;
+    x = x / 16;
+    let d2: i64 = x % 16;
+    x = x / 16;
+    let d1: i64 = x % 16;
+    x = x / 16;
+    let d0: i64 = x % 16;
+    return hexu(d0) + hexu(d1) + hexu(d2) + hexu(d3);
+}
+
+fn parse_dec(s: str) -> i64 {
+    let n: i64 = s.len();
+    let mut i: i64 = 0;
+    let mut neg: bool = false;
+    if n > 0 && code_at(s.clone(), 0) == 45 {
+        neg = true;
+        i = 1;
+    }
+    let mut v: i64 = 0;
+    while i < n {
+        let b: i64 = code_at(s.clone(), i);
+        if b >= 48 && b < 58 { v = v * 10 + (b - 48); }
+        i = i + 1;
+    }
+    if neg { return 0 - v; }
+    return v;
+}
+
+/// 把源码浮点字面量原文规范化为与种子反汇编一致的十进制文本（Rust f64 Display 口径）：
+/// 支持小数、指数、下划线已由词法去除的输入；不依赖浮点运算，纯十进制移位与去零。
+fn float_norm(raw: str) -> str {
+    let rn: i64 = raw.len();
+    let mut epos: i64 = -1;
+    let mut i: i64 = 0;
+    while i < rn {
+        let b: i64 = code_at(raw.clone(), i);
+        if b == 101 || b == 69 { epos = i; }
+        i = i + 1;
+    }
+    let mut mant: str = raw.clone();
+    let mut ev: i64 = 0;
+    if epos >= 0 {
+        mant = __str_slice(raw.clone(), 0, epos);
+        ev = parse_dec(__str_slice(raw.clone(), epos + 1, rn));
+    }
+    let mlen: i64 = mant.len();
+    let mut dot: i64 = -1;
+    let mut k: i64 = 0;
+    while k < mlen {
+        if code_at(mant.clone(), k) == 46 { dot = k; }
+        k = k + 1;
+    }
+    let mut digits: str = "";
+    let mut intlen: i64 = mlen;
+    if dot >= 0 {
+        digits = __str_slice(mant.clone(), 0, dot) + __str_slice(mant.clone(), dot + 1, mlen);
+        intlen = dot;
+    } else {
+        digits = mant.clone();
+    }
+    let point: i64 = intlen + ev;
+    let dn: i64 = digits.len();
+    let mut built: str = "";
+    if point <= 0 {
+        built = "0.";
+        let mut z: i64 = 0;
+        while z < 0 - point {
+            built = built + "0";
+            z = z + 1;
+        }
+        built = built + digits.clone();
+    } else if point >= dn {
+        built = digits.clone();
+        let mut z: i64 = dn;
+        while z < point {
+            built = built + "0";
+            z = z + 1;
+        }
+    } else {
+        built = __str_slice(digits.clone(), 0, point) + "." + __str_slice(digits.clone(), point, dn);
+    }
+    // 去掉整数部分多余前导零
+    let bn: i64 = built.len();
+    let mut bdot: i64 = -1;
+    let mut j: i64 = 0;
+    while j < bn {
+        if code_at(built.clone(), j) == 46 { bdot = j; j = bn; } else { j = j + 1; }
+    }
+    let mut ip: str = built.clone();
+    let mut fp: str = "";
+    if bdot >= 0 {
+        ip = __str_slice(built.clone(), 0, bdot);
+        fp = __str_slice(built.clone(), bdot + 1, bn);
+    }
+    let mut ip_start: i64 = 0;
+    while ip_start < ip.len() - 1 && code_at(ip.clone(), ip_start) == 48 { ip_start = ip_start + 1; }
+    ip = __str_slice(ip.clone(), ip_start, ip.len());
+    // 去掉小数部分末尾零
+    let mut fend: i64 = fp.len();
+    while fend > 0 && code_at(fp.clone(), fend - 1) == 48 { fend = fend - 1; }
+    fp = __str_slice(fp.clone(), 0, fend);
+    if fp.len() == 0 { return ip; }
+    return ip + "." + fp;
+}
+
+/// 解析 AST 转储转义文本为真实字符串值
+fn unesc(s: str) -> str {
+    let n: i64 = s.len();
+    let mut out: str = "";
+    let mut i: i64 = 0;
+    while i < n {
+        let b: i64 = code_at(s.clone(), i);
+        if b == 92 && i + 1 < n {
+            let e: i64 = code_at(s.clone(), i + 1);
+            if e == 92 { out = out + "\\"; i = i + 2; }
+            else if e == 34 { out = out + "\""; i = i + 2; }
+            else if e == 110 { out = out + "\n"; i = i + 2; }
+            else if e == 116 { out = out + "\t"; i = i + 2; }
+            else if e == 114 { out = out + "\r"; i = i + 2; }
+            else if e == 48 { out = out + "\x00"; i = i + 2; }
+            else if e == 120 && i + 3 < n {
+                let h1: i64 = hexv(code_at(s.clone(), i + 2));
+                let h2: i64 = hexv(code_at(s.clone(), i + 3));
+                let cp: i64 = h1 * 16 + h2;
+                if cp < 128 {
+                    out = out + __str_slice(ASC_TABLE, cp, cp + 1);
+                } else {
+                    out = out + __str_slice(CP_TABLE2, cp - 128, cp - 127);
+                }
+                i = i + 4;
+            } else {
+                out = out + ch(s.clone(), i);
+                i = i + 1;
+            }
+        } else {
+            out = out + __str_slice(s.clone(), i, i + 1);
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+fn hexv(b: i64) -> i64 {
+    if b >= 48 && b <= 57 { return b - 48; }
+    if b >= 65 && b <= 70 { return b - 55; }
+    if b >= 97 && b <= 102 { return b - 87; }
+    return 0;
+}
+
+// ---------------------------------------------------------------------
+// 行切分与节点访问
+// ---------------------------------------------------------------------
+fn split_lines(s: str) -> [str] {
+    let mut out: [str] = [""];
+    out.pop();
+    let n: i64 = s.len();
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i < n {
+        if code_at(s.clone(), i) == 10 {
+            out.push(__str_slice(s.clone(), start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if start < n {
+        out.push(__str_slice(s.clone(), start, n));
+    }
+    return out;
+}
+
+fn line_ind(l: str) -> i64 {
+    let n: i64 = l.len();
+    let mut i: i64 = 0;
+    while i < n && code_at(l.clone(), i) == 32 { i = i + 1; }
+    return i;
+}
+
+fn line_slice_from(l: str, from: i64) -> str {
+    if from >= l.len() { return ""; }
+    return __str_slice(l, from, l.len());
+}
+
+fn node_tag(l: str) -> str {
+    let ind: i64 = line_ind(l.clone());
+    let n: i64 = l.len();
+    let mut i: i64 = ind;
+    while i < n && code_at(l.clone(), i) != 32 { i = i + 1; }
+    return __str_slice(l, ind, i);
+}
+
+/// 取属性：按 `键=值` 顺序扫描；`v` 的值延伸到行尾（可含空格），其余到下一个空格
+fn attr(l: str, key: str) -> str {
+    let n: i64 = l.len();
+    let mut i: i64 = line_ind(l.clone());
+    while i < n && code_at(l.clone(), i) != 32 { i = i + 1; }
+    let kl: i64 = key.len();
+    while i < n {
+        while i < n && code_at(l.clone(), i) == 32 { i = i + 1; }
+        if i >= n { return ""; }
+        let ks: i64 = i;
+        while i < n && code_at(l.clone(), i) != 61 && code_at(l.clone(), i) != 32 { i = i + 1; }
+        if i >= n || code_at(l.clone(), i) != 61 { return ""; }
+        let kname: str = __str_slice(l.clone(), ks, i);
+        i = i + 1;
+        let vs: i64 = i;
+        let mut vend: i64 = vs;
+        if kname.clone() == "v" {
+            vend = n;
+        } else {
+            while vend < n && code_at(l.clone(), vend) != 32 { vend = vend + 1; }
+        }
+        if kname.clone() == key.clone() {
+            return __str_slice(l.clone(), vs, vend);
+        }
+        i = vend;
+    }
+    return "";
+}
+
+fn child_end(lines: &[str], idx: i64) -> i64 {
+    // 返回 idx 子树之后第一个行号（indent <= idx 的 indent）
+    let ind: i64 = line_ind(lines[idx].clone());
+    let n: i64 = lines.len();
+    let mut i: i64 = idx + 1;
+    while i < n && line_ind(lines[i].clone()) > ind { i = i + 1; }
+    return i;
+}
+
+/// 在 [from,to) 中找下一行缩进为 ind 的节点（即本层兄弟）
+fn skip_to_indent(lines: &[str], from: i64, ind: i64) -> i64 {
+    let n: i64 = lines.len();
+    let mut i: i64 = from;
+    while i < n && line_ind(lines[i].clone()) > ind { i = i + 1; }
+    return i;
+}
+
+// ---------------------------------------------------------------------
+// 状态打包：st = vreg | label | locals | strings | loops | maxst
+// ---------------------------------------------------------------------
+fn st_pack(vreg: i64, label: i64, locals: str, strings: str, loops: str, maxst: i64, curmod: str) -> str {
+    return __str_from_i64(vreg) + "\x02" + __str_from_i64(label) + "\x02" + locals.clone() + "\x02" + strings.clone() + "\x02" + loops.clone() + "\x02" + __str_from_i64(maxst) + "\x02" + curmod.clone();
+}
+
+fn st_field(st: str, idx: i64) -> str {
+    let n: i64 = st.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(st.clone(), i) == 2 {
+            if cur == idx {
+                return __str_slice(st.clone(), start, i);
+            }
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn st_vreg(st: str) -> i64 { return parse_dec(st_field(st.clone(), 0)); }
+fn st_label(st: str) -> i64 { return parse_dec(st_field(st.clone(), 1)); }
+fn st_locals(st: str) -> str { return st_field(st.clone(), 2); }
+fn st_strings(st: str) -> str { return st_field(st.clone(), 3); }
+fn st_loops(st: str) -> str { return st_field(st.clone(), 4); }
+fn st_maxst(st: str) -> i64 { return parse_dec(st_field(st.clone(), 5)); }
+fn st_mod(st: str) -> str { return st_field(st.clone(), 6); }
+
+fn st_rebuild(st: str, vreg: i64, label: i64, locals: str, strings: str, loops: str, maxst: i64) -> str {
+    return st_pack(vreg, label, locals, strings, loops, maxst, st_mod(st.clone()));
+}
+
+/// 只替换状态串的第 idx 个字段（一次扫描 + 一次拼接，避免全字段重建）。
+fn st_replace(st: str, idx: i64, val: str) -> str {
+    let n: i64 = st.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut end: i64 = n;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(st.clone(), i) == 2 {
+            if cur == idx { end = i; i = n + 1; } else { cur = cur + 1; start = i + 1; i = i + 1; }
+        } else { i = i + 1; }
+    }
+    return __str_slice(st.clone(), 0, start) + val + __str_slice(st.clone(), end, n);
+}
+
+fn st_set_strings(st: str, strings: str) -> str {
+    return st_replace(st.clone(), 3, strings.clone());
+}
+
+fn st_drop_vreg(st: str) -> str {
+    return st_replace(st.clone(), 0, __str_from_i64(parse_dec(st_field(st.clone(), 0)) + 1));
+}
+
+fn st_bump_label(st: str) -> i64 {
+    return st_label(st.clone());
+}
+
+fn st_inc_label(st: str) -> str {
+    return st_replace(st.clone(), 1, __str_from_i64(parse_dec(st_field(st.clone(), 1)) + 1));
+}
+
+fn st_set_locals(st: str, locals: str) -> str {
+    return st_replace(st.clone(), 2, locals.clone());
+}
+
+fn st_set_loops(st: str, loops: str) -> str {
+    return st_replace(st.clone(), 4, loops.clone());
+}
+
+fn st_bump_max(st: str, m: i64) -> str {
+    let mut mm: i64 = st_maxst(st.clone());
+    if m > mm { mm = m; }
+    return st_replace(st.clone(), 5, __str_from_i64(mm));
+}
+
+/// 分配临时虚拟寄存器：返回新 st，编号 = 旧 st_vreg
+fn st_new_temp(st: str) -> str {
+    return st_drop_vreg(st);
+}
+
+// ---------------------------------------------------------------------
+// 局部变量表（按字符串记录存储）
+// ---------------------------------------------------------------------
+fn loc_add(locals: str, name: str, slot: i64, ty: str) -> str {
+    return locals + name.clone() + "|" + __str_from_i64(slot) + "|" + ty.clone() + ";";
+}
+
+/// 返回 `slot|ty`；找不到返回空串
+fn loc_find(locals: str, name: str) -> str {
+    let n: i64 = locals.len();
+    let mut i: i64 = 0;
+    let mut rec_start: i64 = 0;
+    let mut rs: i64 = -1;
+    let mut re: i64 = -1;
+    while i <= n {
+        if i == n || code_at(locals.clone(), i) == 59 {
+            let rec: str = __str_slice(locals.clone(), rec_start, i);
+            let p1: i64 = find_c(rec.clone(), 124);
+            if p1 > 0 {
+                let nm: str = __str_slice(rec.clone(), 0, p1);
+                if nm == name.clone() {
+                    rs = rec_start + p1 + 1;
+                    re = i;
+                }
+            }
+            rec_start = i + 1;
+        }
+        i = i + 1;
+    }
+    if rs < 0 { return ""; }
+    return __str_slice(locals, rs, re);
+}
+
+fn loc_slot(found: str) -> i64 {
+    let p: i64 = find_c(found.clone(), 124);
+    if p < 0 { return 0; }
+    return parse_dec(__str_slice(found.clone(), 0, p));
+}
+
+fn loc_ty(found: str) -> str {
+    let p: i64 = find_c(found.clone(), 124);
+    if p < 0 { return ""; }
+    return __str_slice(found.clone(), p + 1, found.len());
+}
+
+/// 截断到 count 条记录
+fn loc_trunc(locals: str, count: i64) -> str {
+    if count <= 0 { return ""; }
+    let n: i64 = locals.len();
+    let mut i: i64 = 0;
+    let mut seen: i64 = 0;
+    while i < n {
+        if code_at(locals.clone(), i) == 59 {
+            seen = seen + 1;
+            if seen == count {
+                return __str_slice(locals.clone(), 0, i + 1);
+            }
+        }
+        i = i + 1;
+    }
+    return locals;
+}
+
+// ---------------------------------------------------------------------
+// 局部字符串池：`数量\x05s0\x05s1...`
+// ---------------------------------------------------------------------
+fn strs_count(pool: str) -> i64 {
+    let p: i64 = find_c(pool.clone(), 5);
+    if p < 0 { return 0; }
+    return parse_dec(__str_slice(pool.clone(), 0, p));
+}
+
+fn strs_items(pool: str) -> str {
+    let p: i64 = find_c(pool.clone(), 5);
+    if p < 0 { return ""; }
+    return __str_slice(pool.clone(), p + 1, pool.len());
+}
+
+fn strs_get(pool: str, idx: i64) -> str {
+    let items: str = strs_items(pool.clone());
+    let n: i64 = items.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(items.clone(), i) == 5 {
+            if cur == idx { return __str_slice(items.clone(), start, i); }
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 查找或追加字符串，返回 `新池\x01下标`
+fn strs_intern(pool: str, s: str) -> str {
+    let cnt: i64 = strs_count(pool.clone());
+    let mut i: i64 = 0;
+    while i < cnt {
+        if strs_get(pool.clone(), i) == s.clone() {
+            return pool.clone() + "\x01" + __str_from_i64(i);
+        }
+        i = i + 1;
+    }
+    let np: str = __str_from_i64(cnt + 1) + "\x05" + strs_items(pool.clone()) + s.clone() + "\x05";
+    // 规整：items 已在末尾多一个 \x05 无妨，读取按计数与分隔符定位
+    return np + "\x01" + __str_from_i64(cnt);
+}
+
+// ---------------------------------------------------------------------
+// 指令记录：`大小\x03种类\x03参数\x03文本\x04`
+// ---------------------------------------------------------------------
+fn rec(size: i64, kind: str, arg: str, text: str) -> str {
+    return __str_from_i64(size) + "\x03" + kind.clone() + "\x03" + arg.clone() + "\x03" + text.clone() + "\x04";
+}
+
+fn r_load(slot: i64) -> str {
+    return rec(5, "n", "-", "load " + __str_from_i64(slot));
+}
+fn r_store(slot: i64) -> str {
+    return rec(5, "n", "-", "store " + __str_from_i64(slot));
+}
+fn r_op(name: str, size: i64, text: str) -> str {
+    return rec(size, "n", "-", text.clone());
+}
+fn r_label(id: i64) -> str {
+    return rec(0, "n", "-", "L" + __str_from_i64(id));
+}
+fn r_jmp(kind: str, label: i64, text: str) -> str {
+    return rec(5, "j", __str_from_i64(label), text.clone());
+}
+
+// ---------------------------------------------------------------------
+// 函数签名表预先扫描：sym|nparams|ret|ptys...;（用于调用返回类型与目标）
+// ---------------------------------------------------------------------
+fn collect_fns(lines: &[str]) -> str {
+    let n: i64 = lines.len();
+    let mut out: str = "";
+    let mut cur_mod: str = "main";
+    let mut i: i64 = 1;
+    while i < n {
+        let l: str = lines[i].clone();
+        if line_ind(l.clone()) == 2 && node_tag(l.clone()) == "Module" {
+            cur_mod = attr(l.clone(), "prefix");
+            i = i + 1;
+        } else if line_ind(l.clone()) == 2 && node_tag(l.clone()) == "Fn" {
+            let nm: str = attr(l.clone(), "name");
+            let np: i64 = parse_dec(attr(l.clone(), "nparams"));
+            let hr: str = attr(l.clone(), "has_ret");
+            let ind: i64 = 2;
+            let mut j: i64 = i + 1;
+            let mut ptys: str = "";
+            let mut ret: str = "unit";
+            while j < n && line_ind(lines[j].clone()) > ind {
+                let cl: str = lines[j].clone();
+                let cind: i64 = line_ind(cl.clone());
+                let tg: str = node_tag(cl.clone());
+                if cind == ind + 2 && tg.clone() == "Param" {
+                    ptys = ptys + "|" + norm_ty(attr(cl.clone(), "ty"));
+                }
+                if cind == ind + 2 && tg.clone() == "Ret" {
+                    ret = norm_ty(attr(cl.clone(), "ty"));
+                }
+                j = j + 1;
+            }
+            if hr.clone() == "0" { ret = "unit"; }
+            out = out + cur_mod.clone() + "::" + nm.clone() + "|" + __str_from_i64(np) + "|" + ret.clone() + ptys.clone() + ";";
+            i = j;
+        } else {
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+/// 函数签名查找：返回 `ret|pty0|pty1...`；找不到返回空串
+fn fn_sig(fns: str, sym: str) -> str {
+    let n: i64 = fns.len();
+    let mut i: i64 = 0;
+    let mut start: i64 = 0;
+    while i <= n {
+        if i == n || code_at(fns.clone(), i) == 59 {
+            let recs: str = __str_slice(fns.clone(), start, i);
+            let p1: i64 = find_c(recs.clone(), 124);
+            if p1 > 0 {
+                let nm: str = __str_slice(recs.clone(), 0, p1);
+                if nm == sym.clone() {
+                    // 跳过 nparams 字段，返回剩余部分（ret|ptys）
+                    let rest: str = __str_slice(recs.clone(), p1 + 1, recs.len());
+                    let p2: i64 = find_c(rest.clone(), 124);
+                    if p2 < 0 { return rest.clone(); }
+                    return __str_slice(rest.clone(), p2 + 1, rest.len());
+                }
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+fn sig_ret(sig: str) -> str {
+    let p: i64 = find_c(sig.clone(), 124);
+    if p < 0 { return sig.clone(); }
+    return __str_slice(sig.clone(), 0, p);
+}
+
+// 打包工具：res = 若干字段以 \x01 分隔；字段本身不含 \x01
+fn pk2(a: str, b: str) -> str {
+    return a.clone() + "\x01" + b.clone();
+}
+fn pk3(a: str, b: str, c: str) -> str {
+    return a.clone() + "\x01" + b.clone() + "\x01" + c.clone();
+}
+fn pk4(a: str, b: str, c: str, d: str) -> str {
+    return a.clone() + "\x01" + b.clone() + "\x01" + c.clone() + "\x01" + d.clone();
+}
+fn pk5(a: str, b: str, c: str, d: str, e: str) -> str {
+    return a.clone() + "\x01" + b.clone() + "\x01" + c.clone() + "\x01" + d.clone() + "\x01" + e.clone();
+}
+fn fld1(p: str) -> str {
+    let i: i64 = find_c(p.clone(), 1);
+    if i < 0 { return p.clone(); }
+    return __str_slice(p.clone(), 0, i);
+}
+fn fld2(p: str) -> str {
+    let i1: i64 = find_c(p.clone(), 1);
+    if i1 < 0 { return ""; }
+    let r1: str = __str_slice(p.clone(), i1 + 1, p.len());
+    let i2: i64 = find_c(r1.clone(), 1);
+    if i2 < 0 { return r1.clone(); }
+    return __str_slice(r1.clone(), 0, i2);
+}
+fn fld3(p: str) -> str {
+    let i1: i64 = find_c(p.clone(), 1);
+    if i1 < 0 { return ""; }
+    let r1: str = __str_slice(p.clone(), i1 + 1, p.len());
+    let i2: i64 = find_c(r1.clone(), 1);
+    if i2 < 0 { return ""; }
+    let r2: str = __str_slice(r1.clone(), i2 + 1, r1.len());
+    let i3: i64 = find_c(r2.clone(), 1);
+    if i3 < 0 { return r2.clone(); }
+    return __str_slice(r2.clone(), 0, i3);
+}
+fn fld4(p: str) -> str {
+    let i1: i64 = find_c(p.clone(), 1);
+    if i1 < 0 { return ""; }
+    let r1: str = __str_slice(p.clone(), i1 + 1, p.len());
+    let i2: i64 = find_c(r1.clone(), 1);
+    if i2 < 0 { return ""; }
+    let r2: str = __str_slice(r1.clone(), i2 + 1, r1.len());
+    let i3: i64 = find_c(r2.clone(), 1);
+    if i3 < 0 { return ""; }
+    let r3: str = __str_slice(r2.clone(), i3 + 1, r2.len());
+    let i4: i64 = find_c(r3.clone(), 1);
+    if i4 < 0 { return r3.clone(); }
+    return __str_slice(r3.clone(), 0, i4);
+}
+fn fld5(p: str) -> str {
+    let i1: i64 = find_c(p.clone(), 1);
+    if i1 < 0 { return ""; }
+    let r1: str = __str_slice(p.clone(), i1 + 1, p.len());
+    let i2: i64 = find_c(r1.clone(), 1);
+    if i2 < 0 { return ""; }
+    let r2: str = __str_slice(r1.clone(), i2 + 1, r1.len());
+    let i3: i64 = find_c(r2.clone(), 1);
+    if i3 < 0 { return ""; }
+    let r3: str = __str_slice(r2.clone(), i3 + 1, r2.len());
+    let i4: i64 = find_c(r3.clone(), 1);
+    if i4 < 0 { return ""; }
+    let r4: str = __str_slice(r3.clone(), i4 + 1, r3.len());
+    let i5: i64 = find_c(r4.clone(), 1);
+    if i5 < 0 { return r4.clone(); }
+    return __str_slice(r4.clone(), 0, i5);
+}
+
+fn is_node_tail(tg: str) -> bool {
+    return tg.clone() == "Tail" || tg.clone() == "If" || tg.clone() == "While" || tg.clone() == "Loop" || tg.clone() == "Return" || tg.clone() == "Binary" || tg.clone() == "Unary" || tg.clone() == "Call" || tg.clone() == "Ident" || tg.clone() == "Binary" || tg.clone() == "BlockExpr" || tg.clone() == "If";
+}
+// ---------------------------------------------------------------------
+// 循环上下文栈
+// ---------------------------------------------------------------------
+fn loops_push(loops: str, brk: i64, cont: i64, used: bool) -> str {
+    let mut u: str = "0";
+    if used { u = "1"; }
+    return loops.clone() + __str_from_i64(brk) + ":" + __str_from_i64(cont) + ":" + u.clone() + ";";
+}
+
+fn loops_pop(loops: str) -> str {
+    let mut p: i64 = -1;
+    let mut i: i64 = loops.len() - 2;
+    while i >= 0 {
+        if code_at(loops.clone(), i) == 59 { p = i; break; }
+        i = i - 1;
+    }
+    if p < 0 { return ""; }
+    return __str_slice(loops.clone(), 0, p + 1);
+}
+
+fn loops_top(loops: str) -> str {
+    let n: i64 = loops.len();
+    if n == 0 { return ""; }
+    let mut i: i64 = n - 2;
+    while i >= 0 {
+        if code_at(loops.clone(), i) == 59 { break; }
+        i = i - 1;
+    }
+    return __str_slice(loops.clone(), i + 1, n - 1);
+}
+
+fn loop_field(rec_s: str, idx: i64) -> str {
+    let n: i64 = rec_s.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(rec_s.clone(), i) == 58 {
+            if cur == idx { return __str_slice(rec_s.clone(), start, i); }
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 把栈顶记录的 used 置 1
+fn loops_mark_used(loops: str) -> str {
+    let n: i64 = loops.len();
+    if n < 3 { return loops.clone(); }
+    // 末尾形如 `...:0;` 或 `...:1;`
+    let u_pos: i64 = n - 2;
+    let mut out: str = __str_slice(loops.clone(), 0, u_pos);
+    out = out + "1;";
+    return out;
+}
+
+fn is_builtin(callee: str) -> i64 {
+    if callee.clone() == "__print" { return 0; }
+    if callee.clone() == "__println" { return 1; }
+    if callee.clone() == "__print_i64" { return 2; }
+    if callee.clone() == "__println_i64" { return 3; }
+    if callee.clone() == "__println_f64" { return 4; }
+    if callee.clone() == "__panic" { return 5; }
+    if callee.clone() == "__target" { return 6; }
+    if callee.clone() == "__stage" { return 7; }
+    if callee.clone() == "__env" { return 8; }
+    if callee.clone() == "__str_from_i64" { return 9; }
+    if callee.clone() == "__str_from_f64" { return 10; }
+    if callee.clone() == "__sys_exit" { return 11; }
+    if callee.clone() == "__sys_read_file" { return 12; }
+    if callee.clone() == "__sys_write_file" { return 13; }
+    if callee.clone() == "__sys_time_ms" { return 14; }
+    if callee.clone() == "__str_byte" { return 21; }
+    if callee.clone() == "__str_slice" { return 22; }
+    if callee.clone() == "__str_ord" { return 23; }
+    return -1;
+}
+
+fn builtin_ret(id: i64) -> str {
+    if id == 5 { return "never"; }
+    if id == 6 || id == 7 || id == 13 || id == 14 || id == 21 || id == 23 { return "i64"; }
+    if id == 8 || id == 9 || id == 10 || id == 12 || id == 22 { return "str"; }
+    return "unit";
+}
+
+fn bin_opcode(op: str, lty: str) -> str {
+    if lty.clone() == "i64" {
+        if op.clone() == "add" { return "add.i"; }
+        if op.clone() == "sub" { return "sub.i"; }
+        if op.clone() == "mul" { return "mul.i"; }
+        if op.clone() == "div" { return "div.i"; }
+        if op.clone() == "rem" { return "rem.i"; }
+        if op.clone() == "eq" { return "eq.i"; }
+        if op.clone() == "ne" { return "ne.i"; }
+        if op.clone() == "lt" { return "lt.i"; }
+        if op.clone() == "le" { return "le.i"; }
+        if op.clone() == "gt" { return "gt.i"; }
+        if op.clone() == "ge" { return "ge.i"; }
+        if op.clone() == "bitand" { return "bit.and"; }
+        if op.clone() == "bitor" { return "bit.or"; }
+        if op.clone() == "bitxor" { return "bit.xor"; }
+        if op.clone() == "shl" { return "shl"; }
+        if op.clone() == "shr" { return "shr"; }
+    }
+    if lty.clone() == "f64" {
+        if op.clone() == "add" { return "add.f"; }
+        if op.clone() == "sub" { return "sub.f"; }
+        if op.clone() == "mul" { return "mul.f"; }
+        if op.clone() == "div" { return "div.f"; }
+        if op.clone() == "eq" { return "eq.f"; }
+        if op.clone() == "ne" { return "ne.f"; }
+        if op.clone() == "lt" { return "lt.f"; }
+        if op.clone() == "le" { return "le.f"; }
+        if op.clone() == "gt" { return "gt.f"; }
+        if op.clone() == "ge" { return "ge.f"; }
+    }
+    if lty.clone() == "str" {
+        if op.clone() == "add" { return "add.s"; }
+        if op.clone() == "eq" { return "eq.s"; }
+        if op.clone() == "ne" { return "ne.s"; }
+    }
+    if lty.clone() == "bool" {
+        if op.clone() == "eq" { return "eq.b"; }
+        if op.clone() == "ne" { return "ne.b"; }
+    }
+    return "";
+}
+
+fn bin_ret_ty(op: str, lty: str) -> str {
+    if op.clone() == "eq" || op.clone() == "ne" || op.clone() == "lt" || op.clone() == "le" || op.clone() == "gt" || op.clone() == "ge" {
+        return "bool";
+    }
+    return lty.clone();
+}
+
+// ---------------------------------------------------------------------
+// 表达式降级：返回 pk4(body, st, vreg, ty)
+// ---------------------------------------------------------------------
+fn expr_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let tg: str = node_tag(l.clone());
+    let ind: i64 = line_ind(l.clone());
+    let mut st: str = st0.clone();
+    let mut body: str = "";
+
+    if tg.clone() == "Int" {
+        let v: i64 = parse_dec(attr(l.clone(), "v"));
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        body = body + rec(9, "n", "-", "push.i64 " + __str_from_i64(v)) + r_store(dst);
+        return pk4(body, st, __str_from_i64(dst), "i64");
+    }
+    if tg.clone() == "Float" {
+        let fv: str = float_norm(attr(l.clone(), "v"));
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        body = body + rec(9, "n", "-", "push.f64 " + fv) + r_store(dst);
+        return pk4(body, st, __str_from_i64(dst), "f64");
+    }
+    if tg.clone() == "Bool" {
+        let v: str = attr(l.clone(), "v");
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        if v.clone() == "true" || v.clone() == "1" {
+            body = body + rec(1, "n", "-", "push.true") + r_store(dst);
+        } else {
+            body = body + rec(1, "n", "-", "push.false") + r_store(dst);
+        }
+        return pk4(body, st, __str_from_i64(dst), "bool");
+    }
+    if tg.clone() == "Str" {
+        // 字符串池内保存 esc 转义后的 ASCII 安全形式，避免控制字符与状态分隔符冲突
+        let val: str = esc_lasm(unesc(attr(l.clone(), "v")));
+        let ir: str = strs_intern(st_strings(st.clone()), val.clone());
+        let np: str = fld1(ir.clone());
+        let lidx: i64 = parse_dec(fld2(ir.clone()));
+        st = st_set_strings(st.clone(), np.clone());
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        body = body + rec(5, "s", __str_from_i64(lidx), "push.str") + r_store(dst);
+        return pk4(body, st, __str_from_i64(dst), "str");
+    }
+    if tg.clone() == "Ident" {
+        let name: str = attr(l.clone(), "name");
+        let f: str = loc_find(st_locals(st.clone()), name.clone());
+        if f.len() == 0 {
+            let cv: str = const_lookup(fns.clone(), name.clone());
+            if cv.len() == 0 {
+                return pk4("发射器错误：" + __str_from_i64(idx) + ": 未定义变量 " + name.clone(), st, "0", "ERR");
+            }
+            let cp1: i64 = find_c(cv.clone(), 124);
+            let cty: str = __str_slice(cv.clone(), 0, cp1);
+            let crest: str = __str_slice(cv.clone(), cp1 + 1, cv.len());
+            let cp2: i64 = find_c(crest.clone(), 124);
+            let ckind: str = __str_slice(crest.clone(), 0, cp2);
+            let cval: str = __str_slice(crest.clone(), cp2 + 1, crest.len());
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            if cty.clone() == "str" {
+                // ctx 内常量字符串已是 esc_lasm 转义形式，可直接入池
+                let ir: str = strs_intern(st_strings(st.clone()), cval.clone());
+                let np: str = fld1(ir.clone());
+                let lidx: i64 = parse_dec(fld2(ir.clone()));
+                st = st_set_strings(st.clone(), np.clone());
+                body = rec(5, "s", __str_from_i64(lidx), "push.str") + r_store(dst);
+                return pk4(body, st, __str_from_i64(dst), "str");
+            }
+            if cty.clone() == "bool" {
+                if cval.clone() == "true" {
+                    body = rec(1, "n", "-", "push.true") + r_store(dst);
+                } else {
+                    body = rec(1, "n", "-", "push.false") + r_store(dst);
+                }
+                return pk4(body, st, __str_from_i64(dst), "bool");
+            }
+            if cty.clone() == "f64" {
+                body = rec(9, "n", "-", "push.f64 " + float_norm(cval.clone())) + r_store(dst);
+                return pk4(body, st, __str_from_i64(dst), "f64");
+            }
+            if ckind.clone() == "neg" {
+                body = rec(9, "n", "-", "push.i64 " + cval.clone()) + r_store(dst);
+            } else {
+                body = rec(9, "n", "-", "push.i64 " + cval.clone()) + r_store(dst);
+            }
+            return pk4(body, st, __str_from_i64(dst), "i64");
+        }
+        let slot: i64 = loc_slot(f.clone());
+        return pk4("", st, __str_from_i64(slot), loc_ty(f.clone()));
+    }
+    if tg.clone() == "Unary" {
+        let op: str = attr(l.clone(), "op");
+        let r: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+        body = body + fld1(r.clone());
+        st = fld2(r.clone());
+        let v: i64 = parse_dec(fld3(r.clone()));
+        let ty: str = fld4(r.clone());
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        body = body + r_load(v);
+        if op.clone() == "neg" {
+            if ty.clone() == "i64" {
+                body = body + rec(1, "n", "-", "neg.i") + r_store(dst);
+                return pk4(body, st, __str_from_i64(dst), "i64");
+            }
+            if ty.clone() == "f64" {
+                body = body + rec(1, "n", "-", "neg.f") + r_store(dst);
+                return pk4(body, st, __str_from_i64(dst), "f64");
+            }
+            return pk4("发射器错误：一元负号不支持类型 " + ty.clone(), st, "0", "ERR");
+        }
+        if ty.clone() == "bool" {
+            body = body + rec(1, "n", "-", "not") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), "bool");
+        }
+        return pk4("发射器错误：逻辑非需要 bool", st, "0", "ERR");
+    }
+    if tg.clone() == "Binary" {
+        return expr_binary(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "Call" {
+        return expr_call(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "If" {
+        return expr_if(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "While" {
+        return expr_while(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "Loop" {
+        return expr_loop(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "Break" {
+        let lp: str = st_loops(st.clone());
+        if lp.len() == 0 {
+            return pk4("发射器错误：break 只能出现在循环体内", st, "0", "ERR");
+        }
+        let top: str = loops_top(lp.clone());
+        let brk: i64 = parse_dec(loop_field(top.clone(), 0));
+        body = r_jmp("j", brk, "jmp");
+        st = st_set_loops(st.clone(), loops_mark_used(st_loops(st.clone())));
+        return pk4(body, st, "0", "never");
+    }
+    if tg.clone() == "Continue" {
+        let lp: str = st_loops(st.clone());
+        if lp.len() == 0 {
+            return pk4("发射器错误：continue 只能出现在循环体内", st, "0", "ERR");
+        }
+        let top: str = loops_top(lp.clone());
+        let cont: i64 = parse_dec(loop_field(top.clone(), 1));
+        body = r_jmp("j", cont, "jmp");
+        return pk4(body, st, "0", "never");
+    }
+    if tg.clone() == "Return" {
+        let hv: str = attr(l.clone(), "has_val");
+        if hv.clone() == "1" {
+            let r: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+            body = fld1(r.clone());
+            st = fld2(r.clone());
+            let v: i64 = parse_dec(fld3(r.clone()));
+            body = body + r_load(v) + rec(1, "n", "-", "ret");
+        } else {
+            body = rec(1, "n", "-", "push.unit") + rec(1, "n", "-", "ret");
+        }
+        return pk4(body, st, "0", "never");
+    }
+    if tg.clone() == "Unsafe" {
+        // unsafe 块在语义上透明：直接降级其内部 Block（审计信息由种子侧负责）
+        let br: str = block_eval(lines, idx + 1, st.clone(), fns.clone());
+        body = fld1(br.clone());
+        st = fld2(br.clone());
+        let v: str = fld3(br.clone());
+        let ty: str = fld4(br.clone());
+        let term: str = fld5(br.clone());
+        if term.clone() == "1" {
+            return pk4(body, st, "0", "never");
+        }
+        return pk4(body, st, v, ty);
+    }
+    if tg.clone() == "BlockExpr" {
+        let br: str = block_eval(lines, idx + 1, st.clone(), fns.clone());
+        body = fld1(br.clone());
+        st = fld2(br.clone());
+        let v: str = fld3(br.clone());
+        let ty: str = fld4(br.clone());
+        let term: str = fld5(br.clone());
+        if term.clone() == "1" {
+            return pk4(body, st, "0", "never");
+        }
+        return pk4(body, st, v, ty);
+    }
+    if tg.clone() == "Cast" {
+        let toty: str = norm_ty(attr(l.clone(), "ty"));
+        let r: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+        body = body + fld1(r.clone());
+        st = fld2(r.clone());
+        let v: i64 = parse_dec(fld3(r.clone()));
+        let fromty: str = fld4(r.clone());
+        if fromty.clone() == "ERR" { return r.clone(); }
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        if fromty.clone() == "i64" && toty.clone() == "f64" {
+            body = body + r_load(v) + rec(1, "n", "-", "cast.i2f") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), "f64");
+        }
+        if fromty.clone() == "f64" && toty.clone() == "i64" {
+            body = body + r_load(v) + rec(1, "n", "-", "cast.f2i") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), "i64");
+        }
+        if fromty.clone() == toty.clone() {
+            body = body + r_load(v) + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), toty.clone());
+        }
+        return pk4("发射器错误：不支持的类型转换 " + fromty.clone() + " as " + toty.clone(), st, "0", "ERR");
+    }
+    if tg.clone() == "Field" {
+        return expr_field(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "Index" {
+        return expr_index(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "ArrayLit" {
+        return expr_array_lit(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "StructLit" {
+        return expr_struct_lit(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "MethodCall" {
+        return expr_method_call(lines, idx, st.clone(), fns.clone());
+    }
+    if tg.clone() == "Ref" {
+        let br: str = expr_borrowed_emit(lines, idx + 1, st.clone(), fns.clone());
+        return br;
+    }
+    return pk4("发射器错误：" + __str_from_i64(idx) + ": 不支持的表达式节点 " + tg.clone(), st, "0", "ERR");
+}
+
+fn expr_binary(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let op: str = attr(l.clone(), "op");
+    let mut st: str = st0.clone();
+    let mut body: str = "";
+
+    // 逻辑与/或：短路降级（与种子 binary() 一致）
+    if op.clone() == "and" || op.clone() == "or" {
+        let lr: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+        body = fld1(lr.clone());
+        st = fld2(lr.clone());
+        let lv: i64 = parse_dec(fld3(lr.clone()));
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        let l_end: i64 = st_label(st.clone());
+        st = st_inc_label(st.clone());
+        let l_short: i64 = st_label(st.clone());
+        st = st_inc_label(st.clone());
+        body = body + r_load(lv);
+        if op.clone() == "and" {
+            body = body + r_jmp("j", l_short, "jz");
+        } else {
+            body = body + r_jmp("j", l_short, "jnz");
+        }
+        // 右子树行号
+        let l1_end: i64 = child_end(lines, idx + 1);
+        let rr: str = expr_emit(lines, l1_end, st.clone(), fns.clone());
+        let rbody: str = fld1(rr.clone());
+        st = fld2(rr.clone());
+        let rv: i64 = parse_dec(fld3(rr.clone()));
+        let rty: str = fld4(rr.clone());
+        if rty.clone() != "never" {
+            body = body + rbody + r_load(rv) + r_store(dst) + r_jmp("j", l_end, "jmp");
+            body = body + r_label(l_short);
+            if op.clone() == "or" {
+                body = body + rec(1, "n", "-", "push.true") + r_store(dst);
+            } else {
+                body = body + rec(1, "n", "-", "push.false") + r_store(dst);
+            }
+            body = body + r_label(l_end);
+            return pk4(body, st, __str_from_i64(dst), "bool");
+        }
+        body = body + r_label(l_end);
+        return pk4(body, st, __str_from_i64(dst), "bool");
+    }
+
+    let lr: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+    body = fld1(lr.clone());
+    st = fld2(lr.clone());
+    let lv: i64 = parse_dec(fld3(lr.clone()));
+    let lty: str = fld4(lr.clone());
+    let r_start: i64 = child_end(lines, idx + 1);
+    let rr: str = expr_emit(lines, r_start, st.clone(), fns.clone());
+    body = body + fld1(rr.clone());
+    st = fld2(rr.clone());
+    let rv: i64 = parse_dec(fld3(rr.clone()));
+    let rty: str = fld4(rr.clone());
+    let opc: str = bin_opcode(op.clone(), lty.clone());
+    if opc.len() == 0 {
+        return pk4("发射器错误：二元运算类型不匹配 " + lty.clone() + " " + op.clone() + " " + rty.clone(), st, "0", "ERR");
+    }
+    let dst: i64 = st_vreg(st.clone());
+    st = st_new_temp(st.clone());
+    st = st_bump_max(st.clone(), 3);
+    body = body + r_load(lv) + r_load(rv) + rec(1, "n", "-", opc.clone()) + r_store(dst);
+    return pk4(body, st, __str_from_i64(dst), bin_ret_ty(op.clone(), lty.clone()));
+}
+
+/// 把调用名解析为全限定符号：
+/// - 无限定名 → 当前模块前缀；
+/// - `别名::rest` → 查 Use/Mod 别名（如 fs→sys::fs、lexer→main::lexer、base→core::base）；
+/// - 已是 `main/sys/core/io` 开头 → 保持原样。
+fn resolve_callee(fns: str, cur_mod: str, callee: str) -> str {
+    let p: i64 = find_sub(callee.clone(), "::");
+    if p < 0 {
+        return cur_mod.clone() + "::" + callee.clone();
+    }
+    let first: str = __str_slice(callee.clone(), 0, p);
+    let ar: str = ctx_rec(fns.clone(), "A", first.clone());
+    if ar.len() > 0 {
+        let q1: i64 = find_c(ar.clone(), 124);
+        let r1: str = __str_slice(ar.clone(), q1 + 1, ar.len());
+        let q2: i64 = find_c(r1.clone(), 124);
+        let full: str = __str_slice(r1.clone(), q2 + 1, r1.len());
+        let rest: str = __str_slice(callee.clone(), p + 2, callee.len());
+        if rest.len() == 0 { return full; }
+        return full + "::" + rest;
+    }
+    if first.clone() == "main" || first.clone() == "sys" || first.clone() == "core" || first.clone() == "io" {
+        return callee.clone();
+    }
+    return cur_mod.clone() + "::" + callee.clone();
+}
+
+/// 子串查找（按字符下标，从 from 开始），找不到返回 -1
+fn find_sub_from(s: str, sub: str, from: i64) -> i64 {
+    let n: i64 = s.len();
+    let m: i64 = sub.len();
+    if m == 0 { return from; }
+    let mut i: i64 = from;
+    while i + m <= n {
+        if __str_slice(s.clone(), i, i + m) == sub.clone() { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn find_sub(s: str, sub: str) -> i64 {
+    return find_sub_from(s, sub, 0);
+}
+
+fn expr_call(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let callee: str = attr(l.clone(), "callee");
+    let nargs: i64 = parse_dec(attr(l.clone(), "nargs"));
+    let mut st: str = st0.clone();
+    let mut body: str = "";
+    let mut argv: [i64] = [0];
+    argv.pop();
+    let mut cur: i64 = idx + 1;
+    let mut k: i64 = 0;
+    while k < nargs {
+        let ar: str = expr_emit(lines, cur, st.clone(), fns.clone());
+        body = body + fld1(ar.clone());
+        st = fld2(ar.clone());
+        argv.push(parse_dec(fld3(ar.clone())));
+        let ety: str = fld4(ar.clone());
+        if ety.clone() == "ERR" {
+            return pk4(fld1(ar.clone()), st, "0", "ERR");
+        }
+        cur = child_end(lines, cur);
+        k = k + 1;
+    }
+    let bid: i64 = is_builtin(callee.clone());
+    if bid >= 0 {
+        let rty: str = builtin_ret(bid);
+        let mut dst: i64 = -1;
+        if rty.clone() != "unit" && rty.clone() != "never" {
+            dst = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+        }
+        k = 0;
+        while k < argv.len() {
+            body = body + r_load(argv[k]);
+            k = k + 1;
+        }
+        body = body + rec(5, "n", "-", "builtin #" + __str_from_i64(bid));
+        if dst < 0 {
+            body = body + rec(1, "n", "-", "pop");
+        } else {
+            body = body + r_store(dst);
+        }
+        st = st_bump_max(st.clone(), nargs + 1);
+        if dst < 0 { return pk4(body, st, "0", rty); }
+        return pk4(body, st, __str_from_i64(dst), rty);
+    }
+    let sym: str = resolve_callee(fns.clone(), st_mod(st0.clone()), callee.clone());
+    let sig: str = fn_sig(fns.clone(), sym.clone());
+    if sig.len() == 0 {
+        return pk4("发射器错误：未定义函数 " + callee.clone() + "（解析为 " + sym.clone() + "）", st, "0", "ERR");
+    }
+    let rty: str = sig_ret(sig.clone());
+    let mut dst: i64 = -1;
+    if rty.clone() != "unit" && rty.clone() != "never" {
+        dst = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+    }
+    k = 0;
+    while k < argv.len() {
+        body = body + r_load(argv[k]);
+        k = k + 1;
+    }
+    body = body + rec(5, "c", sym.clone(), "call");
+    if dst < 0 {
+        body = body + rec(1, "n", "-", "pop");
+    } else {
+        body = body + r_store(dst);
+    }
+    st = st_bump_max(st.clone(), nargs + 1);
+    if dst < 0 { return pk4(body, st, "0", rty); }
+    return pk4(body, st, __str_from_i64(dst), rty);
+}
+
+fn expr_if(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let has_else: str = attr(l.clone(), "has_else");
+    let mut st: str = st0.clone();
+    // 条件
+    let cr: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+    let mut body: str = fld1(cr.clone());
+    st = fld2(cr.clone());
+    let cv: i64 = parse_dec(fld3(cr.clone()));
+    let cty: str = fld4(cr.clone());
+    if cty.clone() == "ERR" { return cr.clone(); }
+    let dst: i64 = st_vreg(st.clone());
+    st = st_new_temp(st.clone());
+    let l_else: i64 = st_label(st.clone());
+    st = st_inc_label(st.clone());
+    let l_end: i64 = st_label(st.clone());
+    st = st_inc_label(st.clone());
+    body = body + r_load(cv) + r_jmp("j", l_else, "jz");
+
+    // then 分支 Block
+    let then_idx: i64 = child_end(lines, idx + 1);
+    let tr: str = block_eval(lines, then_idx, st.clone(), fns.clone());
+    let then_body: str = fld1(tr.clone());
+    st = fld2(tr.clone());
+    let then_v: i64 = parse_dec(fld3(tr.clone()));
+    let mut then_ty: str = fld4(tr.clone());
+    let mut then_term: bool = fld5(tr.clone()) == "1";
+    body = body + then_body;
+    if then_ty.clone() == "never" { then_term = true; }
+    if !then_term {
+        if then_ty.clone() != "unit" {
+            body = body + r_load(then_v) + r_store(dst);
+        }
+        body = body + r_jmp("j", l_end, "jmp");
+    }
+    body = body + r_label(l_else);
+
+    let mut else_v: i64 = 0;
+    let mut else_ty: str = "unit";
+    let mut else_term: bool = false;
+    if has_else.clone() == "1" {
+        let else_idx: i64 = child_end(lines, then_idx);
+        // BlockExpr 节点：其子节点为 Block
+        let er: str = expr_emit(lines, else_idx, st.clone(), fns.clone());
+        let ebody: str = fld1(er.clone());
+        st = fld2(er.clone());
+        else_v = parse_dec(fld3(er.clone()));
+        else_ty = fld4(er.clone());
+        if else_ty.clone() == "ERR" { return er.clone(); }
+        else_term = else_ty.clone() == "never";
+        body = body + ebody;
+        if !else_term && else_ty.clone() != "unit" {
+            body = body + r_load(else_v) + r_store(dst);
+        }
+    }
+
+    let mut result_ty: str = "unit";
+    if has_else.clone() == "1" {
+        if then_ty.clone() == "never" { result_ty = else_ty.clone(); }
+        else if else_ty.clone() == "never" { result_ty = then_ty.clone(); }
+        else { result_ty = then_ty.clone(); }
+    }
+    let both_term: bool = then_term && else_term;
+    if !both_term {
+        body = body + r_label(l_end);
+    }
+    if both_term {
+        return pk4(body, st, __str_from_i64(dst), "never");
+    }
+    return pk4(body, st, __str_from_i64(dst), result_ty);
+}
+
+fn expr_while(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let mut st: str = st0.clone();
+    let cond_l: i64 = st_label(st.clone());
+    st = st_inc_label(st.clone());
+    let end_l: i64 = st_label(st.clone());
+    st = st_inc_label(st.clone());
+    let mut body: str = r_label(cond_l);
+    let cr: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+    body = body + fld1(cr.clone());
+    st = fld2(cr.clone());
+    let cv: i64 = parse_dec(fld3(cr.clone()));
+    if fld4(cr.clone()) == "ERR" { return cr.clone(); }
+    body = body + r_load(cv) + r_jmp("j", end_l, "jz");
+    let saved_loops: str = st_loops(st.clone());
+    st = st_set_loops(st.clone(), loops_push(saved_loops.clone(), end_l, cond_l, true));
+    let body_idx: i64 = child_end(lines, idx + 1);
+    let br: str = block_eval(lines, body_idx, st.clone(), fns.clone());
+    body = body + fld1(br.clone());
+    st = fld2(br.clone());
+    let bterm: bool = fld5(br.clone()) == "1";
+    st = st_set_loops(st.clone(), saved_loops.clone());
+    if !bterm {
+        body = body + r_jmp("j", cond_l, "jmp");
+    }
+    body = body + r_label(end_l);
+    return pk4(body, st, "0", "unit");
+}
+
+fn expr_loop(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let mut st: str = st0.clone();
+    let start_l: i64 = st_label(st.clone());
+    st = st_inc_label(st.clone());
+    let end_l: i64 = st_label(st.clone());
+    st = st_inc_label(st.clone());
+    let mut body: str = r_label(start_l);
+    let saved_loops: str = st_loops(st.clone());
+    st = st_set_loops(st.clone(), loops_push(saved_loops.clone(), end_l, start_l, false));
+    let body_idx: i64 = idx + 1;
+    let br: str = block_eval(lines, body_idx, st.clone(), fns.clone());
+    body = body + fld1(br.clone());
+    st = fld2(br.clone());
+    let bterm: bool = fld5(br.clone()) == "1";
+    let used_top: str = loop_field(loops_top(st_loops(st.clone())), 2);
+    st = st_set_loops(st.clone(), saved_loops.clone());
+    if !bterm {
+        body = body + r_jmp("j", start_l, "jmp");
+    }
+    if used_top.clone() == "1" {
+        body = body + r_label(end_l);
+        return pk4(body, st, "0", "unit");
+    }
+    return pk4(body, st, "0", "never");
+}
+
+// ---------------------------------------------------------------------
+// 语句与块降级
+// ---------------------------------------------------------------------
+/// 返回 pk3(body, st, term)
+fn stmt_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let tg: str = node_tag(l.clone());
+    let mut st: str = st0.clone();
+    let mut body: str = "";
+    if tg.clone() == "ExprStmt" {
+        let r: str = expr_emit(lines, idx + 1, st.clone(), fns.clone());
+        body = fld1(r.clone());
+        st = fld2(r.clone());
+        let ty: str = fld4(r.clone());
+        if ty.clone() == "ERR" { return pk3(body, st, "ERR"); }
+        if ty.clone() == "never" { return pk3(body, st, "1"); }
+        return pk3(body, st, "0");
+    }
+    if tg.clone() == "Let" {
+        let name: str = attr(l.clone(), "name");
+        let has_ty: str = attr(l.clone(), "has_ty");
+        let ann: str = norm_ty(attr(l.clone(), "ty"));
+        // 初始化表达式：首个缩进更深的子节点
+        let child: i64 = idx + 1;
+        if child >= lines.len() || line_ind(lines[child].clone()) <= line_ind(l.clone()) {
+            return pk3("发射器错误：let 缺少初始化表达式", st, "ERR");
+        }
+        let r: str = expr_emit(lines, child, st.clone(), fns.clone());
+        body = fld1(r.clone());
+        st = fld2(r.clone());
+        let v: i64 = parse_dec(fld3(r.clone()));
+        let mut ty: str = fld4(r.clone());
+        if ty.clone() == "ERR" { return pk3(body, st, "ERR"); }
+        if has_ty.clone() == "1" { ty = ann.clone(); }
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        if ty.clone() != "never" {
+            body = body + r_load(v) + r_store(dst);
+        }
+        st = st_set_locals(st.clone(), loc_add(st_locals(st.clone()), name.clone(), dst, ty.clone()));
+        return pk3(body, st, "0");
+    }
+    if tg.clone() == "Assign" {
+        let op: str = attr(l.clone(), "op");
+        // 目标节点
+        let tl: str = lines[idx + 1].clone();
+        let tgt: str = node_tag(tl.clone());
+        let value_idx: i64 = child_end(lines, idx + 1);
+        if tgt.clone() == "Index" {
+            // 数组元素赋值：base[idx] = value（与种子一致按 base、idx、value 顺序求值后 arr.set）
+            if op.clone() != "set" {
+                return pk3("发射器错误：数组元素仅支持直接赋值", st, "ERR");
+            }
+            let br: str = expr_borrowed_emit(lines, idx + 2, st.clone(), fns.clone());
+            body = body + fld1(br.clone());
+            st = fld2(br.clone());
+            let bv: i64 = parse_dec(fld3(br.clone()));
+            if fld4(br.clone()) == "ERR" { return pk3(body, st, "ERR"); }
+            let ix_idx: i64 = child_end(lines, idx + 2);
+            let ir: str = expr_emit(lines, ix_idx, st.clone(), fns.clone());
+            body = body + fld1(ir.clone());
+            st = fld2(ir.clone());
+            let iv: i64 = parse_dec(fld3(ir.clone()));
+            if fld4(ir.clone()) == "ERR" { return pk3(body, st, "ERR"); }
+            let vr: str = expr_emit(lines, value_idx, st.clone(), fns.clone());
+            body = body + fld1(vr.clone());
+            st = fld2(vr.clone());
+            let vv: i64 = parse_dec(fld3(vr.clone()));
+            if fld4(vr.clone()) == "ERR" { return pk3(body, st, "ERR"); }
+            body = body + r_load(bv) + r_load(iv) + r_load(vv) + rec(1, "n", "-", "arr.set");
+            st = st_bump_max(st.clone(), 4);
+            return pk3(body, st, "0");
+        }
+        if tgt.clone() != "Ident" {
+            return pk3("发射器错误：第 " + __str_from_i64(idx) + " 行赋值目标仅支持局部变量或数组元素（实际 " + tgt.clone() + "）", st, "ERR");
+        }
+        let name: str = attr(tl.clone(), "name");
+        let f: str = loc_find(st_locals(st.clone()), name.clone());
+        if f.len() == 0 {
+            return pk3("发射器错误：赋值目标未定义 " + name.clone(), st, "ERR");
+        }
+        let slot: i64 = loc_slot(f.clone());
+        let lty: str = loc_ty(f.clone());
+        let r: str = expr_emit(lines, value_idx, st.clone(), fns.clone());
+        body = fld1(r.clone());
+        st = fld2(r.clone());
+        let rv: i64 = parse_dec(fld3(r.clone()));
+        if fld4(r.clone()) == "ERR" { return pk3(body, st, "ERR"); }
+        if op.clone() == "set" {
+            body = body + r_load(rv) + r_store(slot);
+            return pk3(body, st, "0");
+        }
+        let mut bop: str = "";
+        if lty.clone() == "i64" {
+            if op.clone() == "add" { bop = "add.i"; }
+            if op.clone() == "sub" { bop = "sub.i"; }
+            if op.clone() == "mul" { bop = "mul.i"; }
+            if op.clone() == "div" { bop = "div.i"; }
+            if op.clone() == "rem" { bop = "rem.i"; }
+        }
+        if lty.clone() == "f64" {
+            if op.clone() == "add" { bop = "add.f"; }
+            if op.clone() == "sub" { bop = "sub.f"; }
+            if op.clone() == "mul" { bop = "mul.f"; }
+            if op.clone() == "div" { bop = "div.f"; }
+        }
+        if lty.clone() == "str" && op.clone() == "add" { bop = "add.s"; }
+        if bop.len() == 0 {
+            return pk3("发射器错误：类型 " + lty.clone() + " 不支持复合赋值", st, "ERR");
+        }
+        let dst: i64 = st_vreg(st.clone());
+        st = st_new_temp(st.clone());
+        st = st_bump_max(st.clone(), 3);
+        body = body + r_load(slot) + r_load(rv) + rec(1, "n", "-", bop.clone()) + r_store(dst) + r_load(dst) + r_store(slot);
+        return pk3(body, st, "0");
+    }
+    return pk3("发射器错误：" + __str_from_i64(idx) + ": 不支持的语句节点 " + tg.clone(), st, "ERR");
+}
+
+/// 块降级：返回 pk5(body, st, vreg, ty, term)
+fn block_eval(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    if idx >= lines.len() || node_tag(l.clone()) != "Block" {
+        return pk5("发射器错误：期望 Block 节点", st0.clone(), "0", "ERR", "0");
+    }
+    let ind: i64 = line_ind(l.clone());
+    let mut st: str = st0.clone();
+    let saved_locals: str = st_locals(st.clone());
+    let mut body: str = "";
+    let mut terminated: bool = false;
+    let mut has_tail: bool = false;
+    let mut tail_v: i64 = 0;
+    let mut tail_ty: str = "unit";
+    let n: i64 = lines.len();
+    let mut cur: i64 = idx + 1;
+    while cur < n && line_ind(lines[cur].clone()) > ind {
+        if terminated { break; }
+        let cl: str = lines[cur].clone();
+        let ctg: str = node_tag(cl.clone());
+        if ctg.clone() == "NoTail" {
+            break;
+        }
+        if ctg.clone() == "Tail" {
+            let cr: str = expr_emit(lines, cur + 1, st.clone(), fns.clone());
+            body = body + fld1(cr.clone());
+            st = fld2(cr.clone());
+            tail_v = parse_dec(fld3(cr.clone()));
+            tail_ty = fld4(cr.clone());
+            if tail_ty.clone() == "ERR" {
+                return pk5(body, st, "0", "ERR", "0");
+            }
+            has_tail = true;
+            if tail_ty.clone() == "never" { terminated = true; }
+            break;
+        }
+        let sr: str = stmt_emit(lines, cur, st.clone(), fns.clone());
+        body = body + fld1(sr.clone());
+        st = fld2(sr.clone());
+        let term: str = fld3(sr.clone());
+        if term.clone() == "ERR" {
+            return pk5(body, st, "0", "ERR", "0");
+        }
+        if term.clone() == "1" { terminated = true; }
+        cur = child_end(lines, cur);
+    }
+    st = st_set_locals(st.clone(), saved_locals.clone());
+    if terminated {
+        return pk5(body, st, "0", "never", "1");
+    }
+    if has_tail {
+        return pk5(body, st, __str_from_i64(tail_v), tail_ty.clone(), "0");
+    }
+    return pk5(body, st, "0", "unit", "0");
+}
+
+/// 编译单个函数：返回 pk5(sym, meta, strings, body, err)
+fn compile_fn(lines: &[str], fn_idx: i64, fns: str, cur_mod: str) -> str {
+    let l: str = lines[fn_idx].clone();
+    let name: str = attr(l.clone(), "name");
+    let sym: str = cur_mod.clone() + "::" + name.clone();
+    let nparams: i64 = parse_dec(attr(l.clone(), "nparams"));
+    let has_ret: str = attr(l.clone(), "has_ret");
+    let mut ret_ty: str = "unit";
+    if has_ret.clone() == "1" { ret_ty = "unit"; }
+    let ind: i64 = line_ind(l.clone());
+    let n: i64 = lines.len();
+    let mut locals: str = "";
+    let mut i: i64 = fn_idx + 1;
+    let mut block_idx: i64 = -1;
+    let mut pidx: i64 = 0;
+    while i < n && line_ind(lines[i].clone()) > ind {
+        let cl: str = lines[i].clone();
+        let ctg: str = node_tag(cl.clone());
+        if ctg.clone() == "Param" && line_ind(cl.clone()) == ind + 2 {
+            locals = loc_add(locals.clone(), attr(cl.clone(), "name"), pidx, norm_ty(attr(cl.clone(), "ty")));
+            pidx = pidx + 1;
+        }
+        if ctg.clone() == "Ret" && line_ind(cl.clone()) == ind + 2 {
+            ret_ty = norm_ty(attr(cl.clone(), "ty"));
+        }
+        if ctg.clone() == "Block" && line_ind(cl.clone()) == ind + 2 {
+            block_idx = i;
+        }
+        i = i + 1;
+    }
+    if block_idx < 0 {
+        return pk5(sym.clone(), "0|0|4", "0", "", "发射器错误：函数缺少函数体");
+    }
+    let st0: str = st_pack(nparams, 0, locals.clone(), "0", "", 4, cur_mod.clone());
+    let br: str = block_eval(lines, block_idx, st0.clone(), fns.clone());
+    let mut body: str = fld1(br.clone());
+    let mut st: str = fld2(br.clone());
+    let v: i64 = parse_dec(fld3(br.clone()));
+    let mut ty: str = fld4(br.clone());
+    let term: str = fld5(br.clone());
+    if ty.clone() == "ERR" {
+        // 从已生成的指令记录串尾部提取最后一条发射器错误诊断
+        let mut p: i64 = -1;
+        let mut from: i64 = 0;
+        let mut q: i64 = find_sub_from(body.clone(), "发射器错误：", from);
+        while q >= 0 { p = q; from = q + 1; q = find_sub_from(body.clone(), "发射器错误：", from); }
+        if p >= 0 {
+            return pk5(sym.clone(), "0|0|4", "0", "", __str_slice(body.clone(), p, body.len()));
+        }
+        return pk5(sym.clone(), "0|0|4", "0", "", "发射器错误：函数体降级失败");
+    }
+    if term.clone() != "1" {
+        if ty.clone() == "unit" {
+            body = body + rec(1, "n", "-", "push.unit") + rec(1, "n", "-", "ret");
+        } else if ty.clone() == ret_ty.clone() {
+            body = body + r_load(v) + rec(1, "n", "-", "ret");
+        } else {
+            return pk5(sym.clone(), "0|0|4", "0", "", "发射器错误：函数 " + name.clone() + " 返回类型不匹配：期望 " + ret_ty.clone() + "，实际 " + ty.clone());
+        }
+    }
+    let meta: str = __str_from_i64(nparams) + "|" + __str_from_i64(st_vreg(st.clone())) + "|" + __str_from_i64(st_maxst(st.clone()));
+    return pk5(sym.clone(), meta.clone(), st_strings(st.clone()), body.clone(), "");
+}
+
+// ---------------------------------------------------------------------
+// 记录与映射查找
+// ---------------------------------------------------------------------
+fn find_from(s: str, code: i64, from: i64) -> i64 {
+    let n: i64 = s.len();
+    let mut i: i64 = from;
+    while i < n {
+        if code_at(s.clone(), i) == code { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn rec_field(r: str, idx: i64) -> str {
+    let n: i64 = r.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(r.clone(), i) == 3 {
+            if cur == idx { return __str_slice(r.clone(), start, i); }
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 扫描指令记录中的调用目标：返回每个调用前加 \x05 的拼接串
+fn scan_calls(body: str) -> str {
+    let n: i64 = body.len();
+    let mut out: str = "";
+    let mut p: i64 = 0;
+    while p < n {
+        let q: i64 = find_from(body.clone(), 4, p);
+        if q < 0 { return out; }
+        let r: str = __str_slice(body.clone(), p, q);
+        if rec_field(r.clone(), 1) == "c" {
+            out = out + "\x05" + rec_field(r.clone(), 2);
+        }
+        p = q + 1;
+    }
+    return out;
+}
+
+fn sym_index(syms: &[str], sym: str) -> i64 {
+    let n: i64 = syms.len();
+    let mut i: i64 = 0;
+    while i < n {
+        if syms[i].clone() == sym.clone() { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn label_lookup(labels: str, id: str) -> str {
+    let key: str = "|" + id.clone() + "=";
+    let n: i64 = labels.len();
+    let kl: i64 = key.len();
+    let mut i: i64 = 0;
+    while i + kl <= n {
+        if __str_slice(labels.clone(), i, i + kl) == key.clone() {
+            let mut e: i64 = i + kl;
+            while e < n && code_at(labels.clone(), e) != 124 { e = e + 1; }
+            return __str_slice(labels.clone(), i + kl, e);
+        }
+        i = i + 1;
+    }
+    return "0";
+}
+
+fn remap_lookup(remap: str, local: str) -> str {
+    let key: str = local.clone() + "=";
+    let n: i64 = remap.len();
+    let kl: i64 = key.len();
+    let mut i: i64 = 0;
+    while i + kl <= n {
+        if __str_slice(remap.clone(), i, i + kl) == key.clone() {
+            let mut e: i64 = i + kl;
+            while e < n && code_at(remap.clone(), e) != 59 { e = e + 1; }
+            return __str_slice(remap.clone(), i + kl, e);
+        }
+        i = i + 1;
+    }
+    return "0";
+}
+
+fn meta_part(meta: str, idx: i64) -> str {
+    let n: i64 = meta.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(meta.clone(), i) == 124 {
+            if cur == idx { return __str_slice(meta.clone(), start, i); }
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 函数体记录 → 反汇编文本行（带字节偏移与函数内标签回填）
+fn format_body(body: str, remap: str, syms: &[str]) -> str {
+    // 第一遍：收集标签偏移
+    let mut labels: str = "|";
+    let n: i64 = body.len();
+    let mut off: i64 = 0;
+    let mut p: i64 = 0;
+    while p < n {
+        let q: i64 = find_from(body.clone(), 4, p);
+        if q < 0 { break; }
+        let r: str = __str_slice(body.clone(), p, q);
+        let size: i64 = parse_dec(rec_field(r.clone(), 0));
+        if size == 0 {
+            let t: str = rec_field(r.clone(), 3);
+            let id: str = __str_slice(t.clone(), 1, t.len());
+            labels = labels + id.clone() + "=" + __str_from_i64(off) + "|";
+        } else {
+            off = off + size;
+        }
+        p = q + 1;
+    }
+    // 第二遍：输出
+    let mut out: str = "";
+    off = 0;
+    p = 0;
+    while p < n {
+        let q: i64 = find_from(body.clone(), 4, p);
+        if q < 0 { break; }
+        let r: str = __str_slice(body.clone(), p, q);
+        let size: i64 = parse_dec(rec_field(r.clone(), 0));
+        if size > 0 {
+            let kind: str = rec_field(r.clone(), 1);
+            let arg: str = rec_field(r.clone(), 2);
+            let text: str = rec_field(r.clone(), 3);
+            let mut line: str = text.clone();
+            if kind.clone() == "j" {
+                line = line + " " + label_lookup(labels.clone(), arg.clone());
+            } else if kind.clone() == "c" {
+                line = line + " #" + __str_from_i64(sym_index(syms, arg.clone()));
+            } else if kind.clone() == "s" {
+                line = "push.str #" + remap_lookup(remap.clone(), arg.clone());
+            }
+            out = out + "  " + hex4(off) + ": " + line.clone() + "\n";
+            off = off + size;
+        }
+        p = q + 1;
+    }
+    return out;
+}
+
+// ---------------------------------------------------------------------
+// 主入口：AST 转储文本 → 反汇编清单
+// ---------------------------------------------------------------------
+fn emit_program_impl(ast_text: str, want_asm: bool) -> str {
+    let lines: [str] = split_lines(ast_text.clone());
+    let fns_sig: str = collect_fns(&lines);
+    let ctx: str = collect_ctx(&lines);
+    let fns_all: str = fns_sig.clone() + ";" + ctx.clone();
+    let n: i64 = lines.len();
+    let mut fsyms: [str] = [""];
+    fsyms.pop();
+    let mut fmetas: [str] = [""];
+    fmetas.pop();
+    let mut fstrs: [str] = [""];
+    fstrs.pop();
+    let mut fbodies: [str] = [""];
+    fbodies.pop();
+    let mut i: i64 = 0;
+    let mut cur_mod: str = "main";
+    while i < n {
+        let l: str = lines[i].clone();
+        if line_ind(l.clone()) == 2 && node_tag(l.clone()) == "Module" {
+            cur_mod = attr(l.clone(), "prefix");
+            i = i + 1;
+        } else if line_ind(l.clone()) == 2 && node_tag(l.clone()) == "Fn" {
+            let r: str = compile_fn(&lines, i, fns_all.clone(), cur_mod.clone());
+            let err: str = fld5(r.clone());
+            if err.len() > 0 {
+                let msg: str = fld1(err.clone());
+                if __str_slice(msg.clone(), 0, 15) == "发射器错误：" {
+                    return msg.clone();
+                }
+                return "发射器错误：" + msg.clone();
+            }
+            fsyms.push(fld1(r.clone()));
+            fmetas.push(fld2(r.clone()));
+            fstrs.push(fld3(r.clone()));
+            fbodies.push(fld4(r.clone()));
+            i = child_end(&lines, i);
+        } else {
+            i = i + 1;
+        }
+    }
+    let nfn: i64 = fsyms.len();
+    if nfn == 0 {
+        return "发射器错误：程序中没有函数";
+    }
+    let entry: i64 = sym_index(&fsyms, "main::main");
+    if entry < 0 {
+        return "发射器错误：缺少入口函数 main";
+    }
+    // 可达函数（按调用关系求闭包）
+    let mut reach: [i64] = [0];
+    reach.pop();
+    let mut k: i64 = 0;
+    while k < nfn {
+        reach.push(0);
+        k = k + 1;
+    }
+    reach[entry] = 1;
+    let mut changed: bool = true;
+    while changed {
+        changed = false;
+        k = 0;
+        while k < nfn {
+            if reach[k] == 1 {
+                let cs: str = scan_calls(fbodies[k].clone());
+                let cn: i64 = cs.len();
+                let mut p: i64 = 0;
+                while p < cn {
+                    let q: i64 = find_c(__str_slice(cs.clone(), p + 1, cn), 5);
+                    let mut e: i64 = cn;
+                    if q >= 0 { e = p + 1 + q; }
+                    let sym: str = __str_slice(cs.clone(), p + 1, e);
+                    let ti: i64 = sym_index(&fsyms, sym.clone());
+                    if ti >= 0 && reach[ti] == 0 {
+                        reach[ti] = 1;
+                        changed = true;
+                    }
+                    p = e;
+                }
+            }
+            k = k + 1;
+        }
+    }
+    // 按源码顺序保留可达函数
+    let mut ksyms: [str] = [""];
+    ksyms.pop();
+    let mut kmetas: [str] = [""];
+    kmetas.pop();
+    let mut kstrs: [str] = [""];
+    kstrs.pop();
+    let mut kbodies: [str] = [""];
+    kbodies.pop();
+    k = 0;
+    while k < nfn {
+        if reach[k] == 1 {
+            ksyms.push(fsyms[k].clone());
+            kmetas.push(fmetas[k].clone());
+            kstrs.push(fstrs[k].clone());
+            kbodies.push(fbodies[k].clone());
+        }
+        k = k + 1;
+    }
+    // 合并全局字符串池并生成每函数重映射表
+    let mut gpool: str = "0";
+    let mut gremaps: [str] = [""];
+    gremaps.pop();
+    let kn: i64 = ksyms.len();
+    k = 0;
+    while k < kn {
+        let lp: str = kstrs[k].clone();
+        let cnt: i64 = strs_count(lp.clone());
+        let mut rm: str = "";
+        let mut j: i64 = 0;
+        while j < cnt {
+            let s: str = strs_get(lp.clone(), j);
+            let ir: str = strs_intern(gpool.clone(), s.clone());
+            let np: str = fld1(ir.clone());
+            let gi: str = fld2(ir.clone());
+            gpool = np;
+            rm = rm + __str_from_i64(j) + "=" + gi.clone() + ";";
+            j = j + 1;
+        }
+        gremaps.push(rm);
+        k = k + 1;
+    }
+    // 组装输出
+    let mut out: str = "";
+    k = 0;
+    while k < kn {
+        let meta: str = kmetas[k].clone();
+        out = out + "函数 #" + __str_from_i64(k) + " " + ksyms[k].clone()
+            + "（参数 " + meta_part(meta.clone(), 0)
+            + "，局部槽 " + meta_part(meta.clone(), 1)
+            + "，最大栈 " + meta_part(meta.clone(), 2) + "）\n";
+        out = out + format_body(kbodies[k].clone(), gremaps[k].clone(), &ksyms);
+        k = k + 1;
+    }
+    if want_asm {
+        let cnt: i64 = strs_count(gpool.clone());
+        let mut head: str = "LASM1\nS " + __str_from_i64(cnt) + "\n";
+        let mut sj: i64 = 0;
+        while sj < cnt {
+            head = head + "S " + strs_get(gpool.clone(), sj) + "\n";
+            sj = sj + 1;
+        }
+        return head + out;
+    }
+    return out;
+}
+
+/// 与种子 `lasm_unescape` 对应的字符串转义：控制字符用 \xNN，其余原样
+fn esc_lasm(s: str) -> str {
+    let n: i64 = s.len();
+    let mut out: str = "";
+    let mut i: i64 = 0;
+    while i < n {
+        let c: str = ch(s.clone(), i);
+        let b: i64 = code_at(s.clone(), i);
+        if b == 92 {
+            out = out + "\\\\";
+        } else if b == 34 {
+            out = out + "\\\"";
+        } else if b == 10 {
+            out = out + "\\n";
+        } else if b == 9 {
+            out = out + "\\t";
+        } else if b == 13 {
+            out = out + "\\r";
+        } else if b == 0 {
+            out = out + "\\0";
+        } else if b >= 0 && b < 32 {
+            out = out + "\\x" + hex2(b);
+        } else {
+            out = out + c;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+pub fn emit_program(ast_text: str) -> str {
+    return emit_program_impl(ast_text.clone(), false);
+}
+
+pub fn emit_program_asm(ast_text: str) -> str {
+    return emit_program_impl(ast_text.clone(), true);
+}
+
+// =====================================================================
+// M3.3c 扩展：结构体 / 数组 / 方法调用 / 常量 / 借用（向完整前端语言扩面）
+// 程序上下文 ctx（存在 st 第 7 字段，记录以 \x08 分隔）：
+//   S|结构体名|字段1:类型1|字段2:类型2...
+//   C|常量名|类型|值（字符串用 esc_lasm 转义保存，用时 unesc）
+// =====================================================================
+fn norm_ty(s: str) -> str {
+    // 去引用前缀 & / &mut，并去掉路径限定（lexer::Tok → Tok，[lexer::Tok] → [Tok]）
+    let mut t: str = s.clone();
+    if t.len() >= 5 && __str_slice(t.clone(), 0, 4) == "&mut" && code_at(t.clone(), 4) == 32 {
+        t = __str_slice(t.clone(), 5, t.len());
+    }
+    if t.len() > 0 && ch(t.clone(), 0) == "&" {
+        t = __str_slice(t.clone(), 1, t.len());
+    }
+    let n: i64 = t.len();
+    let mut out: str = "";
+    let mut i: i64 = 0;
+    while i < n {
+        let b: i64 = code_at(t.clone(), i);
+        if (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 {
+            let mut j: i64 = i;
+            while j < n {
+                let cj: i64 = code_at(t.clone(), j);
+                if (cj >= 65 && cj <= 90) || (cj >= 97 && cj <= 122) || (cj >= 48 && cj <= 57) || cj == 95 {
+                    j = j + 1;
+                } else {
+                    break;
+                }
+            }
+            // 若后面紧跟 :: 则丢弃该段路径前缀
+            if j + 1 < n && code_at(t.clone(), j) == 58 && code_at(t.clone(), j + 1) == 58 {
+                i = j + 2;
+            } else {
+                out = out + __str_slice(t.clone(), i, j);
+                i = j;
+            }
+        } else {
+            out = out + __str_slice(t.clone(), i, i + 1);
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+fn strip_ref(ty: str) -> str {
+    let mut t: str = ty.clone();
+    if t.len() >= 5 && __str_slice(t.clone(), 0, 4) == "&mut" && code_at(t.clone(), 4) == 32 {
+        t = __str_slice(t.clone(), 5, t.len());
+    }
+    if t.len() > 0 && ch(t.clone(), 0) == "&" {
+        t = __str_slice(t.clone(), 1, t.len());
+    }
+    return t;
+}
+
+fn is_array_ty(ty: str) -> bool {
+    let n: i64 = ty.len();
+    return n >= 2 && ch(ty.clone(), 0) == "[" && ch(ty.clone(), n - 1) == "]";
+}
+
+fn array_elem_ty(ty: str) -> str {
+    return __str_slice(ty.clone(), 1, ty.len() - 1);
+}
+
+fn collect_ctx(lines: &[str]) -> str {
+    let n: i64 = lines.len();
+    let mut out: str = "";
+    let mut i: i64 = 1;
+    while i < n {
+        let l: str = lines[i].clone();
+        let ind: i64 = line_ind(l.clone());
+        let tg: str = node_tag(l.clone());
+        if ind == 2 && tg.clone() == "Module" {
+            out = out + "\x08A|" + attr(l.clone(), "name") + "|" + attr(l.clone(), "prefix");
+            i = i + 1;
+        } else if ind == 2 && tg.clone() == "Use" {
+            let pth: str = attr(l.clone(), "path");
+            let mut cut: i64 = -1;
+            let pn: i64 = pth.len();
+            let mut pi: i64 = 0;
+            while pi + 1 < pn {
+                if code_at(pth.clone(), pi) == 58 && code_at(pth.clone(), pi + 1) == 58 { cut = pi; pi = pn; } else { pi = pi + 1; }
+            }
+            let mut alias: str = pth.clone();
+            if cut >= 0 { alias = __str_slice(pth.clone(), cut + 2, pn); }
+            out = out + "\x08A|" + alias.clone() + "|" + pth.clone();
+            i = i + 1;
+        } else if ind == 2 && tg.clone() == "Struct" {
+            let name: str = attr(l.clone(), "name");
+            let nf: i64 = parse_dec(attr(l.clone(), "nfields"));
+            let mut rec_s: str = "S|" + name.clone();
+            let mut j: i64 = i + 1;
+            let mut got: i64 = 0;
+            while j < n && line_ind(lines[j].clone()) > 2 && got < nf {
+                let fl: str = lines[j].clone();
+                if line_ind(fl.clone()) == 4 && node_tag(fl.clone()) == "Field" {
+                    rec_s = rec_s + "|" + attr(fl.clone(), "name") + ":" + norm_ty(attr(fl.clone(), "ty"));
+                    got = got + 1;
+                }
+                j = j + 1;
+            }
+            out = out + "\x08" + rec_s;
+            i = child_end(lines, i);
+        } else if ind == 2 && tg.clone() == "Const" {
+            let name: str = attr(l.clone(), "name");
+            let mut ty: str = attr(l.clone(), "ty");
+            let has_ty: str = attr(l.clone(), "has_ty");
+            let cl: str = lines[i + 1].clone();
+            let ctag: str = node_tag(cl.clone());
+            let mut val: str = "";
+            let mut kind: str = "num";
+            if ctag.clone() == "Str" {
+                ty = "str";
+                val = esc_lasm(unesc(attr(cl.clone(), "v")));
+                kind = "str";
+            } else if ctag.clone() == "Int" {
+                ty = "i64";
+                val = attr(cl.clone(), "v");
+                kind = "num";
+            } else if ctag.clone() == "Bool" {
+                ty = "bool";
+                val = attr(cl.clone(), "v");
+                kind = "num";
+            } else if ctag.clone() == "Float" {
+                ty = "f64";
+                val = attr(cl.clone(), "v");
+                kind = "float";
+            } else if ctag.clone() == "Unary" {
+                // 负整数常量
+                ty = "i64";
+                let il: str = lines[i + 2].clone();
+                val = "0-" + attr(il.clone(), "v");
+                kind = "neg";
+            }
+            if has_ty.clone() != "1" && ty.len() == 0 {
+                ty = "i64";
+            }
+            out = out + "\x08" + "C|" + name.clone() + "|" + ty.clone() + "|" + kind.clone() + "|" + val.clone();
+            i = child_end(lines, i);
+        } else {
+            i = i + 1;
+        }
+    }
+    return out;
+}
+
+fn ctx_rec(ctx: str, kind: str, name: str) -> str {
+    let n: i64 = ctx.len();
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(ctx.clone(), i) == 8 {
+            let rec_s: str = __str_slice(ctx.clone(), start, i);
+            if rec_s.len() > 0 {
+                let p1: i64 = find_c(rec_s.clone(), 124);
+                if p1 > 0 {
+                    let k: str = __str_slice(rec_s.clone(), 0, p1);
+                    if k == kind.clone() {
+                        let rest: str = __str_slice(rec_s.clone(), p1 + 1, rec_s.len());
+                        let p2: i64 = find_c(rest.clone(), 124);
+                        let mut nm: str = rest.clone();
+                        if p2 >= 0 { nm = __str_slice(rest.clone(), 0, p2); }
+                        if nm == name.clone() { return rec_s; }
+                    }
+                }
+            }
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 结构体字段表：返回 `f1:ty1|f2:ty2...`；未找到返回空串
+fn struct_fields(ctx: str, name: str) -> str {
+    let r: str = ctx_rec(ctx.clone(), "S", name.clone());
+    if r.len() == 0 { return ""; }
+    let p1: i64 = find_c(r.clone(), 124);
+    let rest: str = __str_slice(r.clone(), p1 + 1, r.len());
+    let p2: i64 = find_c(rest.clone(), 124);
+    if p2 < 0 { return ""; }
+    return __str_slice(rest.clone(), p2 + 1, rest.len());
+}
+
+/// 在 `f1:ty1|f2:ty2...` 中找字段下标与类型，返回 `idx\x01ty`；未找到返回空串
+fn field_info(fields: str, fname: str) -> str {
+    let n: i64 = fields.len();
+    let mut cur: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i <= n {
+        if i == n || code_at(fields.clone(), i) == 124 {
+            let seg: str = __str_slice(fields.clone(), start, i);
+            let c: i64 = find_c(seg.clone(), 58);
+            if c > 0 {
+                let nm: str = __str_slice(seg.clone(), 0, c);
+                if nm == fname.clone() {
+                    return __str_from_i64(cur) + "\x01" + __str_slice(seg.clone(), c + 1, seg.len());
+                }
+            }
+            cur = cur + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 常量查找：返回 `类型\x01值种类\x01原始值`；未找到返回空串
+fn const_lookup(ctx: str, name: str) -> str {
+    let r: str = ctx_rec(ctx.clone(), "C", name.clone());
+    if r.len() == 0 { return ""; }
+    // C|名称|类型|种类|值 → 去掉前两段
+    let p1: i64 = find_c(r.clone(), 124);
+    let rest: str = __str_slice(r.clone(), p1 + 1, r.len());
+    let p2: i64 = find_c(rest.clone(), 124);
+    let tail: str = __str_slice(rest.clone(), p2 + 1, rest.len());
+    return tail;
+}
+
+// ---------------------------------------------------------------------
+// 表达式：借用接收者、字段、下标、数组/结构体字面量、方法调用
+// ---------------------------------------------------------------------
+/// 借用上下文求值：局部变量直接给槽位不产生代码（与种子 expr_borrowed 一致）
+fn expr_borrowed_emit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let tg: str = node_tag(l.clone());
+    if tg.clone() == "Ident" {
+        let name: str = attr(l.clone(), "name");
+        let f: str = loc_find(st_locals(st0.clone()), name.clone());
+        if f.len() > 0 {
+            return pk4("", st0.clone(), __str_from_i64(loc_slot(f.clone())), loc_ty(f.clone()));
+        }
+    }
+    return expr_emit(lines, idx, st0, fns);
+}
+
+fn expr_field(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let fname: str = attr(l.clone(), "name");
+    let br: str = expr_borrowed_emit(lines, idx + 1, st0.clone(), fns.clone());
+    let mut body: str = fld1(br.clone());
+    let mut st: str = fld2(br.clone());
+    let bv: i64 = parse_dec(fld3(br.clone()));
+    let bty: str = strip_ref(fld4(br.clone()));
+    if bty.clone() == "ERR" { return br.clone(); }
+    let fields: str = struct_fields(fns.clone(), bty.clone());
+    let fi: str = field_info(fields.clone(), fname.clone());
+    if fi.len() == 0 {
+        return pk4("发射器错误：类型 " + bty.clone() + " 没有字段 " + fname.clone(), st, "0", "ERR");
+    }
+    let fidx: i64 = parse_dec(fld1(fi.clone()));
+    let fty: str = fld2(fi.clone());
+    let dst: i64 = st_vreg(st.clone());
+    st = st_new_temp(st.clone());
+    body = body + r_load(bv) + rec(5, "n", "-", "field.get " + __str_from_i64(fidx)) + r_store(dst);
+    return pk4(body, st, __str_from_i64(dst), fty);
+}
+
+fn expr_index(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let br: str = expr_borrowed_emit(lines, idx + 1, st0.clone(), fns.clone());
+    let mut body: str = fld1(br.clone());
+    let mut st: str = fld2(br.clone());
+    let bv: i64 = parse_dec(fld3(br.clone()));
+    let bty: str = strip_ref(fld4(br.clone()));
+    if bty.clone() == "ERR" { return br.clone(); }
+    let iv_idx: i64 = child_end(lines, idx + 1);
+    let ir: str = expr_emit(lines, iv_idx, st.clone(), fns.clone());
+    body = body + fld1(ir.clone());
+    st = fld2(ir.clone());
+    let iv: i64 = parse_dec(fld3(ir.clone()));
+    if fld4(ir.clone()) == "ERR" { return ir.clone(); }
+    if !is_array_ty(bty.clone()) {
+        return pk4("发射器错误：类型 " + bty.clone() + " 不能下标访问", st, "0", "ERR");
+    }
+    let dst: i64 = st_vreg(st.clone());
+    st = st_new_temp(st.clone());
+    body = body + r_load(bv) + r_load(iv) + rec(1, "n", "-", "arr.get") + r_store(dst);
+    return pk4(body, st, __str_from_i64(dst), array_elem_ty(bty.clone()));
+}
+
+fn expr_array_lit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let nitems: i64 = parse_dec(attr(l.clone(), "nitems"));
+    let mut st: str = st0.clone();
+    let mut body: str = "";
+    let mut vs: [i64] = [0];
+    vs.pop();
+    let mut ety: str = "";
+    let mut cur: i64 = idx + 1;
+    let mut k: i64 = 0;
+    while k < nitems {
+        let r: str = expr_emit(lines, cur, st.clone(), fns.clone());
+        body = body + fld1(r.clone());
+        st = fld2(r.clone());
+        let ty: str = fld4(r.clone());
+        if ty.clone() == "ERR" { return r.clone(); }
+        if ety.len() == 0 { ety = ty.clone(); }
+        vs.push(parse_dec(fld3(r.clone())));
+        cur = child_end(lines, cur);
+        k = k + 1;
+    }
+    let dst: i64 = st_vreg(st.clone());
+    st = st_new_temp(st.clone());
+    k = 0;
+    while k < vs.len() {
+        body = body + r_load(vs[k]);
+        k = k + 1;
+    }
+    body = body + rec(5, "n", "-", "arr.lit " + __str_from_i64(nitems)) + r_store(dst);
+    st = st_bump_max(st.clone(), nitems + 1);
+    return pk4(body, st, __str_from_i64(dst), "[" + ety + "]");
+}
+
+fn expr_struct_lit(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let path: str = norm_ty(attr(l.clone(), "path"));
+    let nf: i64 = parse_dec(attr(l.clone(), "nfields"));
+    let mut st: str = st0.clone();
+    let mut body: str = "";
+    let mut names: [str] = [""];
+    names.pop();
+    let mut vregs: [i64] = [0];
+    vregs.pop();
+    let mut cur: i64 = idx + 1;
+    let mut k: i64 = 0;
+    while k < nf {
+        let fl: str = lines[cur].clone();
+        let fname: str = attr(fl.clone(), "name");
+        let er: str = expr_emit(lines, cur + 1, st.clone(), fns.clone());
+        body = body + fld1(er.clone());
+        st = fld2(er.clone());
+        if fld4(er.clone()) == "ERR" { return er.clone(); }
+        names.push(fname);
+        vregs.push(parse_dec(fld3(er.clone())));
+        cur = child_end(lines, cur);
+        k = k + 1;
+    }
+    let fields: str = struct_fields(fns.clone(), path.clone());
+    let dst: i64 = st_vreg(st.clone());
+    st = st_new_temp(st.clone());
+    // 按结构体声明字段顺序装载（与种子 ordered 重排一致）
+    let mut ord: [i64] = [0];
+    ord.pop();
+    let mut fi: i64 = 0;
+    while fi < nf {
+        // 找到第 fi 个声明的字段名
+        let fields_n: i64 = fields.len();
+        let mut cur_f: i64 = 0;
+        let mut start: i64 = 0;
+        let mut pos: i64 = 0;
+        let mut want: str = "";
+        let mut ii: i64 = 0;
+        while ii <= fields_n {
+            if ii == fields_n || code_at(fields.clone(), ii) == 124 {
+                if pos == fi {
+                    let seg: str = __str_slice(fields.clone(), start, ii);
+                    let c: i64 = find_c(seg.clone(), 58);
+                    if c > 0 { want = __str_slice(seg.clone(), 0, c); }
+                }
+                pos = pos + 1;
+                start = ii + 1;
+            }
+            ii = ii + 1;
+        }
+        // 在初始化列表找该字段
+        let mut v: i64 = 0;
+        let mut jj: i64 = 0;
+        while jj < names.len() {
+            if names[jj].clone() == want.clone() { v = vregs[jj]; }
+            jj = jj + 1;
+        }
+        ord.push(v);
+        fi = fi + 1;
+    }
+    fi = 0;
+    while fi < ord.len() {
+        body = body + r_load(ord[fi]);
+        fi = fi + 1;
+    }
+    body = body + rec(5, "n", "-", "struct.new " + __str_from_i64(nf)) + r_store(dst);
+    st = st_bump_max(st.clone(), nf + 1);
+    return pk4(body, st, __str_from_i64(dst), path.clone());
+}
+
+/// 接收者求值：局部变量取槽位不产码；其余走借用上下文
+fn expr_method_call(lines: &[str], idx: i64, st0: str, fns: str) -> str {
+    let l: str = lines[idx].clone();
+    let mname: str = attr(l.clone(), "name");
+    let nargs: i64 = parse_dec(attr(l.clone(), "nargs"));
+    // 接收者节点在 idx+1
+    let rr: str = expr_borrowed_emit(lines, idx + 1, st0.clone(), fns.clone());
+    let mut body: str = fld1(rr.clone());
+    let mut st: str = fld2(rr.clone());
+    let rv: i64 = parse_dec(fld3(rr.clone()));
+    let rty_raw: str = fld4(rr.clone());
+    if rty_raw.clone() == "ERR" { return rr.clone(); }
+    let rty: str = strip_ref(rty_raw.clone());
+    // 实参节点起点
+    let mut cur: i64 = child_end(lines, idx + 1);
+    let mut avs: [i64] = [0];
+    avs.pop();
+    let mut k: i64 = 0;
+    while k < nargs {
+        let ar: str = expr_emit(lines, cur, st.clone(), fns.clone());
+        body = body + fld1(ar.clone());
+        st = fld2(ar.clone());
+        if fld4(ar.clone()) == "ERR" { return ar.clone(); }
+        avs.push(parse_dec(fld3(ar.clone())));
+        cur = child_end(lines, cur);
+        k = k + 1;
+    }
+
+    if rty.clone() == "str" {
+        if mname.clone() == "clone" && nargs == 0 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + rec(1, "n", "-", "str.clone") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), "str");
+        }
+        if mname.clone() == "len" && nargs == 0 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + rec(1, "n", "-", "str.len") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), "i64");
+        }
+        if mname.clone() == "byte_at" && nargs == 1 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + r_load(avs[0]) + rec(1, "n", "-", "str.byte") + r_store(dst);
+            st = st_bump_max(st.clone(), 3);
+            return pk4(body, st, __str_from_i64(dst), "i64");
+        }
+        if mname.clone() == "slice" && nargs == 2 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + r_load(avs[0]) + r_load(avs[1]) + rec(1, "n", "-", "str.slice") + r_store(dst);
+            st = st_bump_max(st.clone(), 4);
+            return pk4(body, st, __str_from_i64(dst), "str");
+        }
+        if mname.clone() == "is_empty" && nargs == 0 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            let z: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            let res: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + rec(1, "n", "-", "str.len") + r_store(dst);
+            body = body + rec(9, "n", "-", "push.i64 0") + r_store(z);
+            st = st_bump_max(st.clone(), 3);
+            body = body + r_load(dst) + r_load(z) + rec(1, "n", "-", "eq.i") + r_store(res);
+            return pk4(body, st, __str_from_i64(res), "bool");
+        }
+        return pk4("发射器错误：str 不支持方法 " + mname.clone(), st, "0", "ERR");
+    }
+    if is_array_ty(rty.clone()) {
+        let elem: str = array_elem_ty(rty.clone());
+        if mname.clone() == "clone" && nargs == 0 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + rec(1, "n", "-", "arr.clone") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), rty.clone());
+        }
+        if mname.clone() == "len" && nargs == 0 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + rec(1, "n", "-", "arr.len") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), "i64");
+        }
+        if mname.clone() == "push" && nargs == 1 {
+            body = body + r_load(rv) + r_load(avs[0]) + rec(1, "n", "-", "arr.push");
+            st = st_bump_max(st.clone(), 3);
+            return pk4(body, st, "0", "unit");
+        }
+        if mname.clone() == "pop" && nargs == 0 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + rec(1, "n", "-", "arr.pop") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), elem.clone());
+        }
+        if mname.clone() == "get" && nargs == 1 {
+            let dst: i64 = st_vreg(st.clone());
+            st = st_new_temp(st.clone());
+            body = body + r_load(rv) + r_load(avs[0]) + rec(1, "n", "-", "arr.get") + r_store(dst);
+            return pk4(body, st, __str_from_i64(dst), elem.clone());
+        }
+        if mname.clone() == "set" && nargs == 2 {
+            body = body + r_load(rv) + r_load(avs[0]) + r_load(avs[1]) + rec(1, "n", "-", "arr.set");
+            st = st_bump_max(st.clone(), 4);
+            return pk4(body, st, "0", "unit");
+        }
+        return pk4("发射器错误：数组不支持方法 " + mname.clone(), st, "0", "ERR");
+    }
+    return pk4("发射器错误：类型 " + rty.clone() + " 不支持方法 " + mname.clone(), st, "0", "ERR");
+}

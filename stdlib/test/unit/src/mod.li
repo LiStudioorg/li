@@ -1,0 +1,49 @@
+// =====================================================================
+// li 官方库 · test/unit（单元测试支撑库）
+// 职责：统一测试用例的开始/结束打点与断言入口；所有测试通过 `li test` 驱动：
+//   编译每个测试文件 → 链接字节码镜像 → 启动独立 `li vm` 子进程 → 统计“通过”行。
+// 说明：本库零 unsafe；断言失败经 __panic 以退出码 101 终止当前镜像子进程。
+// =====================================================================
+use core::base;
+
+/// 测试框架版本标识。
+pub fn framework_version() -> str {
+    return "li-test/1.0";
+}
+
+/// 开始一个测试用例（输出 `[测试] <name> ... ` 前缀）。
+pub fn begin(name: str) {
+    __test_begin(name);
+}
+
+/// 结束一个测试用例（输出 `通过`）。
+pub fn end() {
+    __test_end();
+}
+
+/// 条件断言。
+pub fn check(cond: bool, msg: str) {
+    __check_impl(cond, msg);
+}
+
+/// 内部：统一失败消息前缀。
+fn __check_impl(cond: bool, msg: str) {
+    if !cond {
+        __panic("用例断言失败：" + msg);
+    }
+}
+
+/// i64 相等断言。
+pub fn check_eq_i64(actual: i64, expected: i64, msg: str) {
+    base::assert_eq_i64(actual, expected, msg);
+}
+
+/// 字符串相等断言。
+pub fn check_eq_str(actual: str, expected: str, msg: str) {
+    base::assert_eq_str(actual, expected, msg);
+}
+
+/// 浮点近似断言。
+pub fn check_near(actual: f64, expected: f64, eps: f64, msg: str) {
+    base::assert_near_f64(actual, expected, eps, msg);
+}

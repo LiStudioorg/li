@@ -1,0 +1,17 @@
+// 负例：循环体内移动后，循环外使用必须报“已被移动”（M2 循环保守并集）
+fn take_len(s: str) -> i64 {
+    return s.len();
+}
+
+fn main() {
+    let mut i: i64 = 0;
+    let s: str = "abc".clone();
+    while i < 2 {
+        if i == 1 {
+            let n: i64 = take_len(s);
+            __println_i64(n);
+        }
+        i = i + 1;
+    }
+    __println_i64(s.len());
+}

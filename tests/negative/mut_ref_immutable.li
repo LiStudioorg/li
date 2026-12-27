@@ -1,0 +1,7 @@
+// 负例：不可变变量不能取 &mut（M2）
+fn main() {
+    let x: i64 = 1;
+    let r = &mut x;
+    *r = 2;
+    __println_i64(x);
+}

@@ -1,0 +1,56 @@
+// 原生后端示例：仅使用 M1 原生后端支持的语言子集
+// （i64/bool/str 字面量、函数、递归、if/while/loop/break、整数打印与字符串打印）
+// 用 `li build examples/native_sum.li --target aarch64-apple-darwin -o build/native_sum`
+// 构建，再用 `li emu build/native_sum` 在模拟器上交叉验证语义。
+
+fn sum_to(n: i64) -> i64 {
+    let mut s: i64 = 0;
+    let mut i: i64 = 1;
+    while i <= n {
+        s = s + i;
+        i = i + 1;
+    }
+    return s;
+}
+
+fn fib(n: i64) -> i64 {
+    if n < 2 {
+        return n;
+    }
+    return fib(n - 1) + fib(n - 2);
+}
+
+fn is_even(n: i64) -> bool {
+    return n % 2 == 0;
+}
+
+fn main() -> i64 {
+    __println_i64(sum_to(100));
+    __println_i64(fib(15));
+    __println_i64(sum_to(7) - 100);
+    __println_i64(0);
+    __println_i64(9223372036854775807);
+    __println_i64(-9223372036854775807 - 1);
+    __println("原生后端：你好");
+    let a: i64 = 17;
+    let b: i64 = 5;
+    __println_i64(a / b);
+    __println_i64(a % b);
+    __println_i64(a * b);
+    __println_i64((0 - 17) / 5);
+    __println_i64((0 - 17) % 5);
+    if is_even(42) && a > b {
+        __println("even+gt");
+    } else {
+        __println("bad");
+    }
+    let mut c: i64 = 0;
+    loop {
+        c = c + 1;
+        if c == 7 {
+            break;
+        }
+    }
+    __println_i64(c);
+    return 0;
+}

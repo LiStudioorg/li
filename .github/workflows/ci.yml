@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build stage0
+        run: cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+      - name: Hello world
+        run: ./compiler/bootstrap/target/release/li run examples/hello.li
+      - name: Quality gates
+        run: bash scripts/run_all_tests.sh
+  selfhost:
+    runs-on: ubuntu-latest
+    continues-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+      - name: Self-host check
+        run: python3 scripts/selfhost_check.py

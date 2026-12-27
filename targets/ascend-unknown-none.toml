@@ -1,0 +1,20 @@
+# li 目标注册表条目：ascend-unknown-none
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "ascend-unknown-none"
+arch = "ascend"
+family = "npu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "ascend-kernel"
+abi = "davinci"
+tier = "M4"
+implemented = false
+features = ["davinci", "cube", "vector"]
+std_profile = "npu-kernel"
+packaging = "om"
+signing = "huawei-profile"
+description = "华为昇腾 Ascend NPU（达芬奇架构）"
+
+[link]
+static = true

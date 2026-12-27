@@ -1,0 +1,57 @@
+// M2 语言增量测试：`const` 常量项（编译期求值、互相引用、参与表达式、类型标注检查已由负例覆盖）
+use core::base;
+
+const BASE: i64 = 10;
+const DOUBLE: i64 = BASE * 2;
+const NEXT: i64 = DOUBLE + 5;
+const QUOT: i64 = (NEXT - 5) / 4;
+const MASK: i64 = 0xF0 | 0x0F;
+const SHIFTED: i64 = 1 << 4;
+const NEG: i64 = -BASE + 3;
+const LIMIT: i64 = 5;
+const GREET: str = "li" + "-lang";
+const ENABLED: bool = true && !false;
+const PI_ISH: f64 = 3.0 + 0.14;
+const AS_FLOAT: f64 = BASE as f64;
+
+fn scaled(x: i64) -> i64 {
+    return x * BASE + NEXT;
+}
+
+#[test]
+fn t_const_arithmetic() {
+    __test_begin("常量算术与互相引用");
+    base::assert_eq_i64(BASE, 10, "BASE");
+    base::assert_eq_i64(DOUBLE, 20, "BASE*2");
+    base::assert_eq_i64(NEXT, 25, "DOUBLE+5");
+    base::assert_eq_i64(QUOT, 5, "(NEXT-5)/4");
+    base::assert_eq_i64(MASK, 255, "位或");
+    base::assert_eq_i64(SHIFTED, 16, "左移");
+    base::assert_eq_i64(NEG, -7, "负号与加法");
+    base::assert_eq_i64(7 % LIMIT, 2, "常量作取余操作数");
+    __test_end();
+}
+
+#[test]
+fn t_const_str_bool_float() {
+    __test_begin("字符串/布尔/浮点常量");
+    base::assert_eq_str(GREET.clone(), "li-lang", "字符串拼接常量");
+    base::assert_eq_bool(ENABLED, true, "布尔逻辑常量");
+    base::assert_near_f64(PI_ISH, 3.14, 0.0001, "浮点常量");
+    base::assert_near_f64(AS_FLOAT, 10.0, 0.0001, "整数转浮点常量");
+    __test_end();
+}
+
+#[test]
+fn t_const_in_control_and_calls() {
+    __test_begin("常量参与循环与函数调用");
+    let mut s: i64 = 0;
+    for i in 0..LIMIT {
+        s = s + i;
+    }
+    base::assert_eq_i64(s, 10, "0..LIMIT 求和");
+    base::assert_eq_i64(scaled(3), 55, "函数体使用常量");
+    // 常量可在每次使用时重复装载（字符串常量可多次使用）
+    base::assert_eq_str(GREET.clone(), "li-lang", "字符串常量第二次使用");
+    __test_end();
+}

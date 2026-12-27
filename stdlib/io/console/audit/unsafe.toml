@@ -1,0 +1,5 @@
+[audit]
+package = "io/console"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "仅调用安全内建打印原语，零 unsafe"

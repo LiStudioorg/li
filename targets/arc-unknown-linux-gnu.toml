@@ -1,0 +1,20 @@
+# li 目标注册表条目：arc-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "arc-unknown-linux-gnu"
+arch = "arc"
+family = "cpu"
+os = "linux"
+pointer_width = 32
+endian = "little"
+object_format = "elf"
+abi = "arc-linux"
+tier = "M4"
+implemented = false
+features = ["arcv2"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "Synopsys ARC Linux"
+
+[link]
+static = true

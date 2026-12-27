@@ -1,0 +1,20 @@
+# li 目标注册表条目：aarch64-unknown-liteos-a
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "aarch64-unknown-liteos-a"
+arch = "aarch64"
+family = "cpu"
+os = "liteos-a"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "aapcs64"
+tier = "M3"
+implemented = false
+features = ["fp", "lp64"]
+std_profile = "no_std"
+packaging = "bin"
+signing = "none"
+description = "鸿蒙 LiteOS-A 内核（应用处理器，无 std）"
+
+[link]
+static = true

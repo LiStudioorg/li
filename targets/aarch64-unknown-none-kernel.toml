@@ -1,0 +1,20 @@
+# li 目标注册表条目：aarch64-unknown-none-kernel
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "aarch64-unknown-none-kernel"
+arch = "aarch64"
+family = "cpu"
+os = "kernel"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "aapcs64"
+tier = "M3"
+implemented = false
+features = ["neon", "fp"]
+std_profile = "kernel"
+packaging = "raw"
+signing = "none"
+description = "AArch64 内核目标（无 std，自定义链接脚本）"
+
+[link]
+static = true

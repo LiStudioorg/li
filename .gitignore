@@ -1,0 +1,15 @@
+/target/
+/compiler/bootstrap/target/
+/build/
+/.li-cache/
+*.libc
+*.o
+*.macho
+*.x86
+__pycache__/
+*.pyc
+.DS_Store
+
+# 内部交接资料（不进入公开仓库）
+/HANDOFF.md
+/PROMPT-新对话.md

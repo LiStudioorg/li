@@ -1,0 +1,12 @@
+# net/tcp 不安全审计清单
+[audit]
+package = "net/tcp"
+unsafe_blocks = 4
+policy = "warn"
+public_unsafe_fns = 0
+
+[blocks]
+"net.tcp.connect" = "reason=建立 TCP 连接必须发起网络系统调用; invariant=成功返回非负句柄，失败返回 -1"
+"net.tcp.send" = "reason=向套接字写数据必须发起网络系统调用; invariant=仅作用于已连接句柄，失败返回 -1"
+"net.tcp.recv" = "reason=从套接字读数据必须发起网络系统调用; invariant=至多读 max_bytes 字节，失败返回空串"
+"net.tcp.close" = "reason=关闭套接字必须发起网络系统调用; invariant=句柄从连接表移除"

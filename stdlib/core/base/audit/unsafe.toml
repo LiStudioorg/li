@@ -1,0 +1,6 @@
+# core/base 不安全审计清单
+[audit]
+package = "core/base"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "本库不包含任何 unsafe 块；CI 以 --policy forbid 门禁验证"

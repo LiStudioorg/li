@@ -1,0 +1,6 @@
+# build/link 目标裁剪配置：构建元数据库，全目标保留
+[prune]
+profile = "core-pure"
+keep_all = true
+drop_on = []
+unsupported = []

@@ -1,0 +1,26 @@
+[package]
+name = "li-seed"
+version = "0.1.0"
+edition = "2021"
+description = "li 语言 Rust 种子编译器（M1 施工段）"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "li"
+path = "src/main.rs"
+
+[lib]
+name = "li_seed"
+path = "src/lib.rs"
+
+[dependencies]
+# 零第三方外部依赖：仅引用本仓库 Workspace 内拆分的叶子 crate 与 Rust 标准库
+li-ast = { path = "../../crates/li-ast" }
+li-lexer = { path = "../../crates/li-lexer" }
+li-parser = { path = "../../crates/li-parser" }
+li-astdump = { path = "../../crates/li-astdump" }
+li-tomlkit = { path = "../../crates/li-tomlkit" }
+
+[profile.release]
+opt-level = 2
+debug = false

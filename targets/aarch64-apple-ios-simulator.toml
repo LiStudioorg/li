@@ -1,0 +1,20 @@
+# li 目标注册表条目：aarch64-apple-ios-simulator
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "aarch64-apple-ios-simulator"
+arch = "aarch64"
+family = "cpu"
+os = "ios"
+pointer_width = 64
+endian = "little"
+object_format = "macho"
+abi = "ios-sim-arm64"
+tier = "M3"
+implemented = false
+features = ["neon", "fp"]
+std_profile = "hosted"
+packaging = "app"
+signing = "provisioning-profile"
+description = "iOS 模拟器端点（Apple Silicon）"
+
+[link]
+static = true

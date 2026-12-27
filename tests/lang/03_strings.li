@@ -1,0 +1,43 @@
+// 语言特性测试：字符串长度、切片（按 Unicode 字符）、字节访问、克隆与比较
+use core::base;
+
+#[test]
+fn t_str_len_slice() {
+    __test_begin("字符串长度与切片");
+    let s: str = "hello";
+    base::assert_eq_i64(s.len(), 5, "ASCII 长度");
+    base::assert_false(s.is_empty(), "非空");
+    base::assert_true("".is_empty(), "空串");
+    base::assert_eq_str(s.slice(1, 4), "ell", "ASCII 切片");
+    base::assert_eq_str(s.slice(0, 0), "", "空切片");
+    base::assert_eq_str(s.slice(5, 5), "", "末尾空切片");
+    let zh: str = "你好li世界";
+    base::assert_eq_i64(zh.len(), 6, "Unicode 字符数（不是字节数）");
+    base::assert_eq_str(zh.slice(0, 2), "你好", "中文切片");
+    base::assert_eq_str(zh.slice(2, 4), "li", "混合切片");
+    base::assert_eq_str(zh.slice(4, 6), "世界", "中文尾部切片");
+    base::assert_eq_i64(zh.byte_at(0), 228, "UTF-8 首字节 0xE4");
+    base::assert_eq_i64("A".byte_at(0), 65, "ASCII 字节");
+    __test_end();
+}
+
+#[test]
+fn t_str_clone_eq_concat() {
+    __test_begin("字符串克隆、比较与拼接");
+    let a: str = "abc";
+    let b: str = a.clone();
+    base::assert_eq_str(b, "abc", "clone 相等");
+    base::assert_true(a.clone() == "abc", "str == 字面量");
+    base::assert_true(a.clone() != "abd", "str != 字面量");
+    let mut out: str = "x";
+    out = out + "y";
+    out = out + "z";
+    base::assert_eq_str(out, "xyz", "字符串拼接");
+    let empty_plus: str = "" + "q";
+    base::assert_eq_str(empty_plus, "q", "空串拼接");
+    let mut parts: [str] = ["a", "b"];
+    parts.push("c");
+    base::assert_eq_i64(parts.len(), 3, "字符串数组长度");
+    base::assert_eq_str(parts[2].clone(), "c", "数组元素克隆后比较");
+    __test_end();
+}

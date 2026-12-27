@@ -1,0 +1,20 @@
+# li 目标注册表条目：aarch64-unknown-uefi
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "aarch64-unknown-uefi"
+arch = "aarch64"
+family = "cpu"
+os = "uefi"
+pointer_width = 64
+endian = "little"
+object_format = "pe-coff"
+abi = "uefi-aapcs64"
+tier = "M3"
+implemented = false
+features = ["neon"]
+std_profile = "uefi"
+packaging = "efi"
+signing = "secure-boot-sign"
+description = "UEFI 固件应用（AArch64，无 std）"
+
+[link]
+static = true

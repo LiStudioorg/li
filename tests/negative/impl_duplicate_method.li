@@ -1,0 +1,21 @@
+// 负例：同一类型重复定义同名方法，必须报“重复定义”（M2 impl）
+struct Point {
+    x: i64,
+}
+
+impl Point {
+    fn sum(&self) -> i64 {
+        return self.x;
+    }
+}
+
+impl Point {
+    fn sum(&self) -> i64 {
+        return self.x + 1;
+    }
+}
+
+fn main() {
+    let p: Point = Point { x: 1 };
+    __println_i64(p.sum());
+}

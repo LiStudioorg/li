@@ -1,0 +1,32 @@
+// platform/target 单元测试
+
+use core::base;
+
+#[test]
+fn test_current_target() {
+    __test_begin("target::current");
+    base::assert_eq_str(target_id(), "bytecode", "测试镜像目标 ID");
+    base::assert_eq_str(os_name(), "bytecode-vm", "bytecode 目标 os");
+    base::assert_eq_str(arch_name(), "bytecode", "bytecode 目标 arch");
+    base::assert_eq_bool(is_vm_target(), true, "is_vm_target");
+    base::assert_eq_bool(supports_native_backend(), false, "字节码镜像无原生后端");
+    base::assert_eq_bool(target_self_check(), true, "self_check");
+    __test_end();
+}
+
+#[test]
+fn test_normalize() {
+    __test_begin("target::normalize");
+    base::assert_eq_str(normalize_os_name("darwin"), "macos", "darwin→macos");
+    base::assert_eq_str(normalize_os_name("macos"), "macos", "macos→macos");
+    base::assert_eq_str(normalize_os_name("gnu-linux"), "linux", "gnu-linux→linux");
+    base::assert_eq_str(normalize_os_name("win32"), "windows", "win32→windows");
+    base::assert_eq_str(normalize_os_name("vm"), "bytecode", "vm→bytecode");
+    base::assert_eq_str(normalize_os_name("plan9"), "unknown", "未知 OS");
+    base::assert_eq_str(normalize_arch_name("arm64"), "aarch64", "arm64→aarch64");
+    base::assert_eq_str(normalize_arch_name("amd64"), "x86_64", "amd64→x86_64");
+    base::assert_eq_str(normalize_arch_name("rv64"), "riscv64", "rv64→riscv64");
+    base::assert_eq_str(normalize_arch_name("vm"), "bytecode", "vm→bytecode");
+    base::assert_eq_str(normalize_arch_name("vax"), "unknown", "未知架构");
+    __test_end();
+}
