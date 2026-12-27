@@ -75,6 +75,8 @@ export const docs: Record<
             rows: [
               ["Typing", "Static, compiled, with move semantics and borrow checking"],
               ["Memory model", "Ownership + explicit `unsafe(id, reason, invariant)` contracts"],
+              ["Primary repository", "[github.com/LiStudioorg/li](https://github.com/LiStudioorg/li) (source of truth)"],
+              ["Backup mirrors", "[gitea.com/LiStudioorg/li](https://gitea.com/LiStudioorg/li) · [codeberg.org/LiStudioorg/li](https://codeberg.org/LiStudioorg/li)"],
               ["Native formats", "ELF64 (x86-64 Linux) · Mach-O (AArch64 Apple silicon)"],
               ["Self-hosting", "li frontend in `compiler/li-front` + Rust seed compiler"],
               ["Version", "`0.3.0-dev`"],
@@ -449,6 +451,8 @@ $ ./hello
             rows: [
               ["类型系统", "静态、编译型，带移动语义与借用检查"],
               ["内存模型", "所有权 + 显式 `unsafe(id, reason, invariant)` 契约"],
+              ["主仓库", "[github.com/LiStudioorg/li](https://github.com/LiStudioorg/li)（唯一事实来源）"],
+              ["备份仓库", "[gitea.com/LiStudioorg/li](https://gitea.com/LiStudioorg/li) · [codeberg.org/LiStudioorg/li](https://codeberg.org/LiStudioorg/li)"],
               ["原生格式", "ELF64（x86-64 Linux）· Mach-O（AArch64 Apple silicon）"],
               ["自举", "`compiler/li-front` 中的 li 前端 + Rust 种子编译器"],
               ["版本", "`0.3.0-dev`"],
