@@ -34,6 +34,17 @@
 
 > 交接入口：[HANDOFF.md](HANDOFF.md)（现状、待办落点、测试与打包流程）。
 
+## P1 · 官网（Next.js + GitHub Pages）
+
+- [x] 在项目根目录新建 `website/`，使用 Next.js 16 App Router + TypeScript 编写，`output: 'export'` 静态导出
+- [x] 官网分中英文：默认英文 `/`，中文 `/zh/`；页眉提供中英文切换
+- [x] 官网文档分中英文：`/docs/` 英文、`/zh/docs/` 中文；包含概览、快速开始、语言导览、工具链架构、原生后端与目标、自举与恢复、路线图与性能目标、CLI 参考共 8 节
+- [x] 首页完成：Hero、统计数据、编译流水线、核心能力、代码示例标签/复制、文档入口、路线图/硬指标、快速开始
+- [x] 官网与文档全部响应式，附 `website/README.md` / `website/README.zh.md`
+- [x] 本地通过 `npm run build`（含 `NEXT_PUBLIC_BASE_PATH=/li`），保留 `website/out/`，桌面/移动端截图检查 0 控制台错误
+- [x] 新增 `.github/workflows/pages.yml`：PR 构建校验；`main` push / `workflow_dispatch` 通过 `actions/deploy-pages` 部署
+- [ ] PR #4 合并后确认 GitHub Pages 工作流成功，并验证 https://listudioorg.github.io/li/ 英文/中文/文档页面
+
 > 维护规则：M1 已完成项打 `[x]` 保留作追溯；后续按 M2 → M3 → M4 顺序推进，每完成一项由其验收测试与门禁脚本背书后再勾选。
 
 ## M1 · 种子编译器与最小闭环（已完成 ✅）
