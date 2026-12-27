@@ -453,9 +453,9 @@ pub const CAPS_X86_64_LINUX: BackendCaps = BackendCaps {
     word_bits: 64,
     runs_on_host: true,
     validator: "宿主机直接执行 + tools/elf_inspect.py",
-    ops: &[CAP_INT_BOOL_STR, CAP_BUILTINS],
+    ops: &[CAP_INT_BOOL_STR, CAP_F64, CAP_BUILTINS],
     max_args: 6,
-    notes: "暂不支持 f64/数组/结构体/字符串方法与 __env（能力表如实声明，编译期由 unsupported_for 统一拒绝）",
+    notes: "已支持 f64 标量；暂不支持数组/结构体/字符串方法与 __env（能力表如实声明，编译期由 unsupported_for 统一拒绝）",
 };
 
 pub const CAPS_AARCH64_DARWIN: BackendCaps = BackendCaps {
@@ -659,11 +659,11 @@ mod tests {
 
     #[test]
     fn 能力表_按类别给出统一不支持诊断() {
-        // f64 常量：两个原生后端均不支持，字节码支持
+        // f64 常量：x86-64 已支持，AArch64 仍不支持，字节码支持
         let p_f64 = demo_prog(vec![LInst::Const { dst: 0, val: ConstVal::F64(1.5) }], vec![]);
         let ux = unsupported_for(&p_f64, "x86_64-unknown-linux-gnu");
         let ua = unsupported_for(&p_f64, "aarch64-apple-darwin");
-        assert!(ux.len() == 1 && ux[0].starts_with(CAP_F64), "{:?}", ux);
+        assert!(ux.is_empty(), "{:?}", ux);
         assert!(ua.len() == 1 && ua[0].starts_with(CAP_F64), "{:?}", ua);
         assert!(unsupported_for(&p_f64, "bytecode").is_empty(), "字节码后端应支持 f64");
         // 数组指令 → 数组能力

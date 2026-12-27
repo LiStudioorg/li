@@ -1,0 +1,15 @@
+fn main() {
+    let mut x: f64 = 1.5 + 2.25;
+    x = x * 2.0 - 3.0;
+    let a: i64 = x as i64;
+    let b: i64 = (1.0 / 4.0) as i64;
+    let c: i64 = (2.0 * -3.5) as i64;
+    __println_i64(a);
+    __println_i64(b);
+    __println_i64(c);
+    if x > 4.0 {
+        __println_i64(1);
+    } else {
+        __println_i64(0);
+    }
+}

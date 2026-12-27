@@ -19,10 +19,15 @@ echo "[1/4] Rust 编译 stage0 种子编译器..."
 cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
 
 echo "[2/4] stage0 构建 li 前端自举编译器 stage1..."
+# 归档 stage1：.lasm 由 Git 跟踪；.libc 二进制不入库，缺失时现场用 li asm 生成。
 if [ ! -s "$OUT/stage1_pkg.lasm" ] && [ -s "$ROOT/bootstrap/stage1/li-front.stage1.lasm" ]; then
   cp "$ROOT/bootstrap/stage1/li-front.stage1.lasm" "$OUT/stage1_pkg.lasm"
-  cp "$ROOT/bootstrap/stage1/li-front.stage1.libc" "$OUT/stage1_pkg.libc"
-  echo "  复用归档 bootstrap/stage1/li-front.stage1.* → build/selfhost/stage1_pkg.*"
+  if [ -s "$ROOT/bootstrap/stage1/li-front.stage1.libc" ]; then
+    cp "$ROOT/bootstrap/stage1/li-front.stage1.libc" "$OUT/stage1_pkg.libc"
+  else
+    rm -f "$OUT/stage1_pkg.libc"
+  fi
+  echo "  复用归档 bootstrap/stage1/li-front.stage1.lasm → build/selfhost/stage1_pkg.lasm"
 fi
 if [ ! -s "$OUT/stage1_pkg.lasm" ]; then
   echo "  用种子运行 li 前端包模式发射 stage1 LASM（预计数分钟）..."
