@@ -1,0 +1,39 @@
+name: Backup (Fire Package)
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"   # 每周一 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  fire-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.101.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build seed and make fire package
+        env:
+          STRICT_TOOLCHAIN: "1"
+        run: |
+          bash scripts/preflight.sh
+          cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
+          bash scripts/backup.sh --out dist
+          (cd dist && sha256sum -c *.sha256)
+      - name: Upload fire package artifact (retention 90 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: fire-package-${{ github.run_number }}
+          path: dist/*
+          retention-days: 90
+          if-no-files-found: error

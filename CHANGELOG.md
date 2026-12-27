@@ -2,6 +2,14 @@
 
 本项目遵循语义化版本。每个发布版本需同时归档源码、stage0 种子、SHA256SUMS、签名与火种包。
 
+## 未发布（0.3.0-dev 自动化补全）
+
+- 新增 `li.release.toml` / `scripts/preflight.sh`：版本与工具链集中锁定（Rust 1.101.0、Python 3.12），CI 严格校验。
+- 新增 `scripts/bootstrap_chain.sh`、`scripts/backup.sh`、`scripts/oneclick.sh`、`scripts/release.sh`、`install.sh`：一键构建/自举/备份/发行，Release 火种包安装与自动升级（用户目录多版本布局）。
+- 新增 GitHub Actions：`release.yml` 自动发布火种包/源码包/SHA256SUMS 到 Release；`backup.yml` 每周自动备份火种包 artifact。
+- 修复 CI 工作流非法键导致启动失败；CI 锁定工具链并启用 `--locked`。
+- 火种包 `SRC` 补齐 `install.sh`、`li.release.toml`、`stdlib` 与 `libs` 兼容链接。
+
 ## [0.3.0-dev]（未发布，M3 自举施工段）
 
 ### 新增

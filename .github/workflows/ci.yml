@@ -11,19 +11,38 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - name: Build stage0
-        run: cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.101.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Preflight (strict toolchain pins)
+        env:
+          STRICT_TOOLCHAIN: "1"
+        run: bash scripts/preflight.sh
+      - name: Build stage0 (locked)
+        run: cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
       - name: Hello world
         run: ./compiler/bootstrap/target/release/li run examples/hello.li
       - name: Quality gates
         run: bash scripts/run_all_tests.sh
   selfhost:
     runs-on: ubuntu-latest
-    continues-on-error: true
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.101.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Preflight (strict toolchain pins)
+        env:
+          STRICT_TOOLCHAIN: "1"
+        run: bash scripts/preflight.sh
+      - name: Build stage0 (locked)
+        run: cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
       - name: Self-host check
         run: python3 scripts/selfhost_check.py

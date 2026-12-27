@@ -6,7 +6,7 @@ ROOT="$PWD"
 DAY="${1:-$(date +%Y%m%d)}"
 OUT="$ROOT/build/fire-$DAY"
 rm -rf "$OUT"; mkdir -p "$OUT/stage0-bin"
-SRC_ITEMS=(Cargo.toml Cargo.lock .cargo crates compiler runtime stdlib stdlib/README.md targets tests examples docs scripts tools audit bootstrap build.sh Makefile README.md LICENSE LICENSE-MIT LICENSE-APACHE CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md BOOTSTRAP.md CHANGELOG.md ROADMAP.md VERSION toolchain.lock .github .gitignore)
+SRC_ITEMS=(Cargo.toml Cargo.lock .cargo crates compiler runtime stdlib libs runtime/README.md targets tests examples docs scripts tools audit bootstrap build.sh Makefile install.sh li.release.toml README.md LICENSE LICENSE-MIT LICENSE-APACHE CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md BOOTSTRAP.md CHANGELOG.md ROADMAP.md VERSION toolchain.lock .github .gitignore)
 # 去重并过滤不存在的条目
 ITEMS=()
 for x in "${SRC_ITEMS[@]}"; do [ -e "$ROOT/$x" ] && ITEMS+=("$x"); done

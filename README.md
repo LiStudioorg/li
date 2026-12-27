@@ -34,6 +34,22 @@ fn main() {
 }
 ```
 
+## 一键安装与升级（GitHub Releases）
+
+安装脚本只从本仓库 **GitHub Releases** 获取火种包，默认装最新版本，全部位于用户目录（默认 `~/.local`，不写系统目录）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LiStudioorg/li/main/install.sh -o install.sh
+bash install.sh                      # 获取最新 Release；已有旧版自动升级
+bash install.sh --version v0.3.0-dev # 手动指定版本
+bash install.sh --force              # 同版本强制重装
+bash install.sh --script test        # 一键执行仓库脚本（在源码仓库内）
+```
+
+- 安装布局：`~/.local/li/versions/<tag>/`（火种包 + `src/` 源码树 + `bin/li`），`~/.local/li/current` 指向当前版本，`~/.local/bin/li` 为稳定入口。
+- 版本以 Release tag 与 `VERSION` / `li.release.toml` 为准；CI 用 `scripts/preflight.sh` 严格校验工具链版本（Rust 1.101.0、Python 3.12）与 `Cargo.lock`，避免版本漂移。
+- 网络受限时可在仓库内 `bash install.sh --from-source` 从源码构建安装；日常升级仍走 Release。
+
 ## 目录结构
 
 ```text

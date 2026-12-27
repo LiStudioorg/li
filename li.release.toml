@@ -1,0 +1,34 @@
+# li 项目发布与工具链配置文件（所有脚本/CI/安装器统一读取这里，避免版本漂移导致构建失败）
+[project]
+name = "li"
+version = "0.3.0-dev"
+channel = "dev"          # dev / alpha / beta / stable
+release_branch = "main"
+
+[toolchain]
+# 阶段 0（Rust 种子）固定工具链；CI 与本地 preflight 都会校验
+rust = "1.101.0"
+cargo = "1.101.0"
+python = "3.12"
+edition = "2021"
+
+[build]
+# 产物固定路径，兼容所有既有脚本
+target_dir = "compiler/bootstrap/target"
+seed_binary = "compiler/bootstrap/target/release/li"
+front_main = "compiler/li-front/src/main.li"
+stage1_out = "build/selfhost/stage1_pkg.libc"
+stage2_out = "build/selfhost/stage2_pkg.libc"
+# 先 Rust 编译种子(stage0)，再由 seed 产出 li 自举编译器，之后用自举编译器编译自身
+bootstrap_order = ["stage0-rust", "stage1-seed-builds-front", "stage2-self-compile"]
+pin_cargo_lock = true
+
+[fire]
+# 火种包（离线备份/恢复包）
+name = "fire"
+include_git_bundle = true
+include_stage0_bin = true
+
+[release]
+tag_prefix = "v"
+assets = ["fire-*.tar.gz", "li-*-src.zip", "SHA256SUMS"]
