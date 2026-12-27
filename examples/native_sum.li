@@ -1,7 +1,7 @@
-// 原生后端示例：仅使用 M1 原生后端支持的语言子集
-// （i64/bool/str 字面量、函数、递归、if/while/loop/break、整数打印与字符串打印）
-// 用 `li build examples/native_sum.li --target aarch64-apple-darwin -o build/native_sum`
-// 构建，再用 `li emu build/native_sum` 在模拟器上交叉验证语义。
+// 原生后端示例：仅使用 M1 原生后端支持的语言子集 | EN: Native backend example: using only the M1 native backend language subset
+// （i64/bool/str 字面量、函数、递归、if/while/loop/break、整数打印与字符串打印） | EN: (i64/bool/str literals, functions, recursion, if/while/loop/break, integer and string printing)
+// 用 `li build examples/native_sum.li --target aarch64-apple-darwin -o build/native_sum` | EN: use `li build examples/native_sum.li --target aarch64-apple-darwin -o build/native_sum`
+// 构建，再用 `li emu build/native_sum` 在模拟器上交叉验证语义。 | EN: build, then cross-check semantics with `li emu build/native_sum` in the emulator.
 
 fn sum_to(n: i64) -> i64 {
     let mut s: i64 = 0;

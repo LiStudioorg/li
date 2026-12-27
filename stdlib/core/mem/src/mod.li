@@ -1,26 +1,26 @@
 // =====================================================================
-// li 官方库 · core/mem（数组/内存算法库）
-// 职责：在 li 的动态数组 `[T]` 上提供构造、归约、查找、变换等常用算法。
-// 说明：M1 无泛型，因此分 i64 与 f64 两组函数提供；全部为纯函数、零 unsafe。
-// 所有权提示：`&[T]` 参数只读借用；返回新数组的函数会分配全新的数组值。
+// li 官方库 · core/mem（数组/内存算法库） | EN: li official library · core/mem (array/memory algorithms)
+// 职责：在 li 的动态数组 `[T]` 上提供构造、归约、查找、变换等常用算法。 | EN: Responsibility: common algorithms on li dynamic arrays `[T]`: construct, reduce, search, transform, etc.
+// 说明：M1 无泛型，因此分 i64 与 f64 两组函数提供；全部为纯函数、零 unsafe。 | EN: Note: M1 has no generics, so i64 and f64 variants are provided separately; all pure functions, zero unsafe.
+// 所有权提示：`&[T]` 参数只读借用；返回新数组的函数会分配全新的数组值。 | EN: Ownership note: `&[T]` parameters are read-only borrows; functions returning new arrays allocate fresh arrays.
 // =====================================================================
 use core::base;
 
-/// 构造空 i64 数组（M1 不支持 `[]` 字面量，用单元素数组弹出得到）。
+/// 构造空 i64 数组（M1 不支持 `[]` 字面量，用单元素数组弹出得到）。 | EN: Construct an empty i64 array (M1 has no `[]` literal; pop from a single-element array).
 fn empty_i64() -> [i64] {
     let mut a: [i64] = [0];
     a.pop();
     return a;
 }
 
-/// 构造空 f64 数组。
+/// 构造空 f64 数组。 | EN: Construct an empty f64 array.
 fn empty_f64() -> [f64] {
     let mut a: [f64] = [0.0];
     a.pop();
     return a;
 }
 
-/// 生成 n 个 0 的 i64 数组。
+/// 生成 n 个 0 的 i64 数组。 | EN: Generate i64 array of n zeros.
 pub fn zeros_i64(n: i64) -> [i64] {
     if n < 0 {
         __panic("mem::zeros_i64：长度不能为负");
@@ -34,7 +34,7 @@ pub fn zeros_i64(n: i64) -> [i64] {
     return a;
 }
 
-/// 生成 n 个 value 的 i64 数组。
+/// 生成 n 个 value 的 i64 数组。 | EN: Generate i64 array of n copies of value.
 pub fn filled_i64(n: i64, value: i64) -> [i64] {
     if n < 0 {
         __panic("mem::filled_i64：长度不能为负");
@@ -48,7 +48,7 @@ pub fn filled_i64(n: i64, value: i64) -> [i64] {
     return a;
 }
 
-/// 生成 n 个 0.0 的 f64 数组。
+/// 生成 n 个 0.0 的 f64 数组。 | EN: Generate f64 array of n zeros.
 pub fn zeros_f64(n: i64) -> [f64] {
     if n < 0 {
         __panic("mem::zeros_f64：长度不能为负");
@@ -62,7 +62,7 @@ pub fn zeros_f64(n: i64) -> [f64] {
     return a;
 }
 
-/// i64 数组求和。
+/// i64 数组求和。 | EN: Sum of i64 array.
 pub fn sum_i64(a: &[i64]) -> i64 {
     let mut s: i64 = 0;
     let mut i: i64 = 0;
@@ -73,7 +73,7 @@ pub fn sum_i64(a: &[i64]) -> i64 {
     return s;
 }
 
-/// f64 数组求和。
+/// f64 数组求和。 | EN: Sum of f64 array.
 pub fn sum_f64(a: &[f64]) -> f64 {
     let mut s: f64 = 0.0;
     let mut i: i64 = 0;
@@ -84,7 +84,7 @@ pub fn sum_f64(a: &[f64]) -> f64 {
     return s;
 }
 
-/// i64 数组最大值（空数组 panic）。
+/// i64 数组最大值（空数组 panic）。 | EN: Maximum of i64 array (panics on empty array).
 pub fn max_i64_of(a: &[i64]) -> i64 {
     if a.len() == 0 {
         __panic("mem::max_i64_of：空数组");
@@ -98,7 +98,7 @@ pub fn max_i64_of(a: &[i64]) -> i64 {
     return m;
 }
 
-/// f64 数组最大值（空数组 panic）。
+/// f64 数组最大值（空数组 panic）。 | EN: Maximum of f64 array (panics on empty array).
 pub fn max_f64_of(a: &[f64]) -> f64 {
     if a.len() == 0 {
         __panic("mem::max_f64_of：空数组");
@@ -114,7 +114,7 @@ pub fn max_f64_of(a: &[f64]) -> f64 {
     return m;
 }
 
-/// 查找 value 首次出现的下标，找不到返回 -1。
+/// 查找 value 首次出现的下标，找不到返回 -1。 | EN: Find first index of value, or -1 if absent.
 pub fn index_of_i64(a: &[i64], value: i64) -> i64 {
     let mut i: i64 = 0;
     while i < a.len() {
@@ -126,12 +126,12 @@ pub fn index_of_i64(a: &[i64], value: i64) -> i64 {
     return -1;
 }
 
-/// 是否包含 value。
+/// 是否包含 value。 | EN: Whether it contains value.
 pub fn contains_i64(a: &[i64], value: i64) -> bool {
     return index_of_i64(a, value) >= 0;
 }
 
-/// 拼接两个 i64 数组（返回新数组）。
+/// 拼接两个 i64 数组（返回新数组）。 | EN: Concatenate two i64 arrays (returns a new array).
 pub fn concat_i64(a: &[i64], b: &[i64]) -> [i64] {
     let mut out: [i64] = empty_i64();
     let mut i: i64 = 0;
@@ -147,7 +147,7 @@ pub fn concat_i64(a: &[i64], b: &[i64]) -> [i64] {
     return out;
 }
 
-/// 半开区间切片 [start, end)，越界自动夹紧到合法范围。
+/// 半开区间切片 [start, end)，越界自动夹紧到合法范围。 | EN: Half-open slice [start, end), clamped to valid bounds on overflow.
 pub fn slice_i64(a: &[i64], start: i64, end: i64) -> [i64] {
     let n: i64 = a.len();
     let mut s: i64 = start;
@@ -167,7 +167,7 @@ pub fn slice_i64(a: &[i64], start: i64, end: i64) -> [i64] {
     return out;
 }
 
-/// 数组逆序（返回新数组）。
+/// 数组逆序（返回新数组）。 | EN: Reverse array (returns a new array).
 pub fn reversed_i64(a: &[i64]) -> [i64] {
     let mut out: [i64] = empty_i64();
     let mut i: i64 = a.len() - 1;
@@ -178,7 +178,7 @@ pub fn reversed_i64(a: &[i64]) -> [i64] {
     return out;
 }
 
-/// 升序冒泡排序（返回排序后的新数组；M1 不支持 &mut 参数，故采用复制排序）。
+/// 升序冒泡排序（返回排序后的新数组；M1 不支持 &mut 参数，故采用复制排序）。 | EN: Ascending bubble sort (returns a new sorted array; M1 lacks &mut params, so copies to sort).
 pub fn sort_copy_i64(a: &[i64]) -> [i64] {
     let mut out: [i64] = empty_i64();
     let mut i: i64 = 0;
@@ -203,7 +203,7 @@ pub fn sort_copy_i64(a: &[i64]) -> [i64] {
     return out;
 }
 
-/// 二分查找（要求 a 已升序）；找到返回下标，否则返回 -1。
+/// 二分查找（要求 a 已升序）；找到返回下标，否则返回 -1。 | EN: Binary search (array must be sorted ascending); returns index or -1.
 pub fn binary_search_i64(a: &[i64], target: i64) -> i64 {
     let mut lo: i64 = 0;
     let mut hi: i64 = a.len() - 1;
@@ -222,7 +222,7 @@ pub fn binary_search_i64(a: &[i64], target: i64) -> i64 {
     return -1;
 }
 
-/// 过滤器：保留满足 >= threshold 的元素（谓词用阈值表达，避免 M1 缺少闭包）。
+/// 过滤器：保留满足 >= threshold 的元素（谓词用阈值表达，避免 M1 缺少闭包）。 | EN: Filter: keep elements >= threshold (predicate expressed via threshold since M1 lacks closures).
 pub fn filter_ge_i64(a: &[i64], threshold: i64) -> [i64] {
     let mut out: [i64] = empty_i64();
     let mut i: i64 = 0;
@@ -235,7 +235,7 @@ pub fn filter_ge_i64(a: &[i64], threshold: i64) -> [i64] {
     return out;
 }
 
-/// 对每个元素应用 `x -> x * scale + bias`，返回新数组。
+/// 对每个元素应用 `x -> x * scale + bias`，返回新数组。 | EN: Apply `x -> x * scale + bias` to each element; returns a new array.
 pub fn affine_i64(a: &[i64], scale: i64, bias: i64) -> [i64] {
     let mut out: [i64] = empty_i64();
     let mut i: i64 = 0;

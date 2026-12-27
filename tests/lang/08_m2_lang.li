@@ -1,4 +1,4 @@
-// M2 语言增量测试：十六进制/二进制字面量、for-in 数组、for 区间、解引用 `*`
+// M2 语言增量测试：十六进制/二进制字面量、for-in 数组、for 区间、解引用 `*` | EN: M2 language increment test: hex/binary literals, for-in arrays, range for, dereference `*`
 use core::base;
 
 fn bump(x: i64) -> i64 {
@@ -41,7 +41,7 @@ fn t_for_array() {
     base::assert_eq_i64(sum, 14, "数组元素求和");
     base::assert_eq_i64(cnt, 5, "迭代次数");
 
-    // continue / break 语义
+    // continue / break 语义 | EN: continue / break semantics
     let ys: [i64] = [1, 2, 3, 4, 5, 6];
     let mut odd: i64 = 0;
     for y in ys {
@@ -55,7 +55,7 @@ fn t_for_array() {
     }
     base::assert_eq_i64(odd, 9, "1+3+5");
 
-    // 字符串数组（元素为引用复制句柄，只读）
+    // 字符串数组（元素为引用复制句柄，只读） | EN: array of strings (elements are copied reference handles, read-only)
     let names: [str] = ["甲", "乙", "丙"];
     let mut total: i64 = 0;
     for n in names {

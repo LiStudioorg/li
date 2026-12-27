@@ -3,7 +3,7 @@
 # li 语言 M2 全量质量门禁脚本（一键复现全部测试与验收数字）
 # 用法：bash scripts/run_all_tests.sh
 # 覆盖：Rust 构建与集成测试、li 单元/语言测试（含 TCP 回环）、
-#       不安全策略门禁、负例测试、示例差分（VM 与原生 AArch64 模拟器）、
+#       不安全策略门禁、负例测试、示例差分（x86-64 真机与原生 AArch64 模拟器）、
 #       AI 数值 Python 差分、Mach-O/ELF 独立检查、x86-64 原生真机执行、端到端进程退出码。
 # =====================================================================
 set -uo pipefail
@@ -23,10 +23,10 @@ check() { # check <描述> <命令...>
 
 echo "== 1/12 构建种子编译器（Rust，release）"
 check "cargo build --release" bash -c "cd compiler/bootstrap && cargo build --release"
-if [ "$("$LI" caps 2>/dev/null | grep -c '^- ')" = "3" ] && "$LI" caps | grep -q "x86_64-unknown-linux-gnu" && "$LI" caps | grep -q "aarch64-apple-darwin" && "$LI" caps | grep -q "bytecode"; then ok "后端能力声明表 li caps：3 个已实现后端（格式/架构/支持能力/最大实参）"; else bad "li caps 能力表输出异常"; fi
+if [ "$("$LI" caps 2>/dev/null | grep -c '^- ')" = "2" ] && "$LI" caps | grep -q "x86_64-unknown-linux-gnu" && "$LI" caps | grep -q "aarch64-apple-darwin"; then ok "后端能力声明表 li caps：2 个原生后端（格式/架构/支持能力/最大实参）"; else bad "li caps 能力表输出异常"; fi
 
 echo "== 2/12 Rust 集成测试"
-check "cargo test --release（18 项集成测试 + 5 项模块内单元测试）" bash -c "cd compiler/bootstrap && cargo test --release"
+check "cargo test --release（15 项集成测试 + 5 项模块内单元测试）" bash -c "cd compiler/bootstrap && cargo test --release"
 
 echo "== 3/12 启动 TCP 回显服务并设置测试环境"
 rm -f build/.tcp_port_all
@@ -75,8 +75,8 @@ for ex in hello fib native_sum native_enum; do
   "$LI" emu "build/$ex.native" >"$LOG/emu_$ex.out" 2>"$LOG/emu_$ex.err"; rc=$?
   "$LI" run "examples/$ex.li" >"$LOG/vm_$ex.out" 2>"$LOG/vm_$ex.err"; vrc=$?
   if [ $rc -eq 0 ] && [ $vrc -eq 0 ] && diff -q "$LOG/emu_$ex.out" "$LOG/vm_$ex.out" >/dev/null; then
-    ok "VM 与原生模拟器输出一致：$ex"
-  else bad "VM/原生输出不一致：$ex（emu rc=$rc，vm rc=$vrc）"; fi
+    ok "x86-64 原生 run 与 AArch64 模拟器输出一致：$ex"
+  else bad "x86-64/AArch64 输出不一致：$ex（emu rc=$rc，run rc=$vrc）"; fi
 done
 check "原生对象文件 macho_inspect" python3 tools/macho_inspect.py build/native_sum.o
 if "$LI" objinfo build/native_sum.o | grep -q "格式: Mach-O 64 | 架构: aarch64" && "$LI" objinfo build/native_sum.o | grep -q "main::sum_to"; then ok "统一对象层解析 Mach-O 对象（native_sum.o：节/符号/重定位）"; else bad "统一对象层解析 Mach-O 对象失败"; fi
@@ -95,8 +95,8 @@ for ex in hello fib native_sum native_ctrl native_enum; do
   "./build/$ex.x86" >"$LOG/x86run_$ex.out" 2>"$LOG/x86run_$ex.err"; rc=$?
   "$LI" run "examples/$ex.li" >"$LOG/x86vm_$ex.out" 2>"$LOG/x86vm_$ex.err"; vrc=$?
   if [ $rc -eq 0 ] && [ $vrc -eq 0 ] && diff -q "$LOG/x86run_$ex.out" "$LOG/x86vm_$ex.out" >/dev/null; then
-    ok "VM 与 x86-64 原生执行输出一致：$ex"
-  else bad "VM/x86-64 输出不一致：$ex（x86 rc=$rc，vm rc=$vrc）"; fi
+    ok "li run 与 x86-64 直接执行输出一致：$ex"
+  else bad "li run/x86-64 输出不一致：$ex（x86 rc=$rc，run rc=$vrc）"; fi
 done
 if "$LI" objinfo build/native_enum.o | grep -q "格式: ELF64 | 架构: x86_64" && "$LI" objinfo build/native_enum.o | grep -q "main::main"; then ok "统一对象层解析 ELF64 对象（native_enum.o：节/符号/重定位）"; else bad "统一对象层解析 ELF64 对象失败"; fi
 if "$LI" build tests/e2e/panic_exit.li --target x86_64-unknown-linux-gnu -o build/x86_panic >/dev/null 2>&1; then
@@ -111,8 +111,8 @@ echo "== 9/12 端到端：退出码 / panic / 文件系统 / TCP 回显"
 [ $rc -eq 7 ] && ok "sys_exit 退出码=7" || bad "sys_exit 退出码=$rc（期望 7）"
 "$LI" run tests/e2e/panic_exit.li >"$LOG/e2e_panic.out" 2>"$LOG/e2e_panic.err"; rc=$?
 if [ $rc -eq 101 ] && grep -q "panic 前输出" "$LOG/e2e_panic.out" && grep -q "panic: e2e 预期陷阱" "$LOG/e2e_panic.err"; then
-  ok "VM panic 退出码=101 且 stderr 带陷阱信息"
-else bad "VM panic 行为不符（rc=$rc）"; fi
+  ok "原生 panic 退出码=101 且 stderr 带陷阱信息"
+else bad "原生 panic 行为不符（rc=$rc）"; fi
 if "$LI" run tests/e2e/fs_roundtrip.li >"$LOG/e2e_fs.out" 2>&1 && diff -u <(printf 'fs 回读一致\n3\n99\n0\nabc\n\n') "$LOG/e2e_fs.out" >/dev/null; then
   ok "fs_roundtrip 写入/读回/行数/缺省值/追加换行 全部一致"
 else bad "fs_roundtrip 输出不符"; cat "$LOG/e2e_fs.out"; fi
@@ -125,13 +125,11 @@ echo "== 10/12 M3 自举前端：词法器（li tokens）与语法分析器（li
 check "前端差分 compiler/li-front/corpus + tests/lang + examples 全量一致" python3 scripts/diff_front.py
 check "前端自校验：lexer.li / main.li 自词法差分一致" python3 scripts/diff_front.py compiler/li-front/src/lexer.li compiler/li-front/src/main.li
 check "语法分析差分 compiler/li-front/corpus + tests/lang + examples 全量一致" python3 scripts/diff_ast.py
-check "字节码发射器差分 compiler/li-front/emit_corpus + hello 全量一致（-O0 反汇编口径）" python3 scripts/diff_emit.py
-check "发射器可执行闭环 li lasm→li asm→li vm 与种子运行输出/退出码一致" python3 scripts/diff_emit_run.py
-check "跨后端差分矩阵（bytecode VM / x86-64 原生 / AArch64 模拟）输出与退出码一致" python3 scripts/diff_backends.py
-check "M3.5 基准套件（fib/sort/strings/ai，构建+运行+输出校验）" python3 scripts/bench.py
+check "跨后端差分矩阵（x86-64 原生 / AArch64 模拟）输出与退出码一致" python3 scripts/diff_backends.py
+check "原生基准套件（fib/sort/strings/ai，编译+原生运行+输出校验）" python3 scripts/bench.py
 
-echo "== 11/12 M3.4 首次自举闭环（种子→stage1→stage2 样例级）"
-check "自举 stage1 编译器镜像编译样例 → stage2 执行输出/退出码与种子一致" python3 scripts/selfhost_check.py
+echo "== 11/12 原生 stage1 自举检查（种子→x86-64 ELF stage1 词法差分）"
+check "种子编译 li-front → 原生 stage1 ELF，样例 tokens 输出与种子逐字节一致" python3 scripts/selfhost_check.py
 
 echo "== 12/12 全部完成汇总"
 echo "通过 $PASS 项，失败 $FAIL 项；li test 报告：build/test-report.json；日志目录：$LOG"

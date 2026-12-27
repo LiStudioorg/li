@@ -1,4 +1,4 @@
-// 发射器语料 07：字符串 byte_at/slice 与 unsafe 块（审计元信息按透明降级）
+// 发射器语料 07：字符串 byte_at/slice 与 unsafe 块（审计元信息按透明降级） | EN: emitter corpus 07: string byte_at/slice and unsafe blocks (audit metadata lowered transparently)
 fn main() -> i64 {
     let s: str = "hello, li";
     let b: i64 = s.byte_at(0);

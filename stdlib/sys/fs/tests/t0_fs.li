@@ -1,4 +1,4 @@
-// sys/fs 单元测试：文件读写往返、错误路径与文本辅助
+// sys/fs 单元测试：文件读写往返、错误路径与文本辅助 | EN: sys/fs unit tests: read/write roundtrip, error paths, text helpers
 
 use core::base;
 

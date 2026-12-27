@@ -1,4 +1,4 @@
-// test/unit 单元测试：验证测试框架自身可用（避免递归依赖，直接使用内建打点）
+// test/unit 单元测试：验证测试框架自身可用（避免递归依赖，直接使用内建打点） | EN: test/unit unit tests: verify the test framework itself (use built-in markers directly to avoid recursion)
 
 use core::base;
 

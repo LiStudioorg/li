@@ -1,4 +1,4 @@
-// 负例：给不可变变量赋值
+// 负例：给不可变变量赋值 | EN: Negative: assign to immutable variable
 fn main() {
     let x: i64 = 1;
     x = 2;

@@ -1,4 +1,4 @@
-// 负例：`&mut self` 方法在 M2 最小子集中尚未开放，必须给出明确诊断
+// 负例：`&mut self` 方法在 M2 最小子集中尚未开放，必须给出明确诊断 | EN: Negative: `&mut self` methods are not enabled in the M2 minimal subset and must emit a clear diagnostic
 struct Counter {
     n: i64,
 }

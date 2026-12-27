@@ -1,58 +1,32 @@
 #!/usr/bin/env bash
-# 自举构建链（固定流程，可断点复用 build/selfhost 下非空产物）：
-#   1) Rust 编译 Rust 版种子编译器 stage0
-#   2) 种子/归档 stage1 → stage0 编译 li 自举前端得到 stage1 自举编译器（stage1_pkg）
-#   3) stage1 编译自身源码 → stage2_pkg（以后默认使用这一份）
-#   4) 可选 --verify：stage2 再编译自身 → stage3_pkg，要求 LASM 与镜像哈希一致
-# 用法：scripts/bootstrap_chain.sh [--verify] [--skip-stage2]
+# =====================================================================
+# li 原生自举链（Native bootstrap chain）
+# 1) 种子编译器（Rust）把自研前端 compiler/li-front 编译为 x86-64 原生 ELF stage1；
+# 2) 归档到 bootstrap/stage1/li-front.stage1.x86_64；
+# 3) 用 stage1 原生二进制对样例做词法冒烟，并与种子 `li tokens` 逐字节比对。
+# 说明：li-front 目前仍只输出 LASM，尚未具备 x86-64 发射器，因此 stage1→stage2 原生自举
+# 仍待完成；本脚本不伪造 stage2。
+# =====================================================================
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$PWD"
-export PATH="$HOME/.cargo/bin:$PATH"
 LI="$ROOT/compiler/bootstrap/target/release/li"
-OUT="$ROOT/build/selfhost"; mkdir -p "$OUT"
-VERIFY=0; SKIP2=0
-for a in "$@"; do case "$a" in --verify) VERIFY=1;; --skip-stage2) SKIP2=1;; *) echo "未知参数：$a"; exit 2;; esac; done
-
-bash scripts/preflight.sh
-echo "[1/4] Rust 编译 stage0 种子编译器..."
-cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
-
-echo "[2/4] stage0 构建 li 前端自举编译器 stage1..."
-# 归档 stage1：.lasm 由 Git 跟踪；.libc 二进制不入库，缺失时现场用 li asm 生成。
-if [ ! -s "$OUT/stage1_pkg.lasm" ] && [ -s "$ROOT/bootstrap/stage1/li-front.stage1.lasm" ]; then
-  cp "$ROOT/bootstrap/stage1/li-front.stage1.lasm" "$OUT/stage1_pkg.lasm"
-  if [ -s "$ROOT/bootstrap/stage1/li-front.stage1.libc" ]; then
-    cp "$ROOT/bootstrap/stage1/li-front.stage1.libc" "$OUT/stage1_pkg.libc"
-  else
-    rm -f "$OUT/stage1_pkg.libc"
-  fi
-  echo "  复用归档 bootstrap/stage1/li-front.stage1.lasm → build/selfhost/stage1_pkg.lasm"
+OUT="$ROOT/build/selfhost"
+mkdir -p "$OUT"
+if [ ! -x "$LI" ]; then
+  echo "错误：未找到种子编译器 $LI，请先 cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml" >&2
+  exit 1
 fi
-if [ ! -s "$OUT/stage1_pkg.lasm" ]; then
-  echo "  用种子运行 li 前端包模式发射 stage1 LASM（预计数分钟）..."
-  LI_ROOT="$ROOT" LI_FRONT_PKG=compiler/li-front LI_FRONT_CMD=lasm LI_MAX_STEPS=100000000000 \
-    "$LI" run compiler/li-front/src/main.li --policy allow > "$OUT/stage1_pkg.lasm"
-fi
-[ -s "$OUT/stage1_pkg.libc" ] || "$LI" asm "$OUT/stage1_pkg.lasm" -o "$OUT/stage1_pkg.libc"
-
-if [ "$SKIP2" = "1" ]; then echo "已跳过 stage2/stage3（--skip-stage2）"; exit 0; fi
-if [ ! -s "$OUT/stage2_pkg.lasm" ]; then
-  echo "[3/4] stage1 编译 li 前端自身源码 → stage2（耗时较长，约 10+ 分钟）..."
-  timeout 3600 env LI_FRONT_PKG=compiler/li-front LI_ROOT="$ROOT" LI_FRONT_CMD=lasm \
-    "$LI" vm "$OUT/stage1_pkg.libc" --max-steps 100000000000 > "$OUT/stage2_pkg.lasm"
-else echo "[3/4] 复用已有 stage2_pkg.lasm"; fi
-[ -s "$OUT/stage2_pkg.libc" ] || "$LI" asm "$OUT/stage2_pkg.lasm" -o "$OUT/stage2_pkg.libc"
-
-if [ "$VERIFY" = "1" ]; then
-  echo "[4/4] stage2 再编译自身 → stage3 并比较哈希..."
-  if [ ! -s "$OUT/stage3_pkg.lasm" ]; then
-    timeout 3600 env LI_FRONT_PKG=compiler/li-front LI_ROOT="$ROOT" LI_FRONT_CMD=lasm \
-      "$LI" vm "$OUT/stage2_pkg.libc" --max-steps 100000000000 > "$OUT/stage3_pkg.lasm"
-  else echo "  复用已有 stage3_pkg.lasm"; fi
-  [ -s "$OUT/stage3_pkg.libc" ] || "$LI" asm "$OUT/stage3_pkg.lasm" -o "$OUT/stage3_pkg.libc"
-  cmp "$OUT/stage2_pkg.lasm" "$OUT/stage3_pkg.lasm"
-  cmp "$OUT/stage2_pkg.libc" "$OUT/stage3_pkg.libc"
-  echo "自举验证通过：stage2 == stage3"
-fi
-echo "当前默认自举编译器：$OUT/stage2_pkg.libc"
+echo "[1/3] 种子编译 li-front → 原生 x86-64 ELF stage1 ..."
+"$LI" build compiler/li-front/src/main.li -O0 --target x86_64-unknown-linux-gnu -o "$OUT/stage1_x86_64" | tail -1
+echo "[2/3] 归档 bootstrap/stage1/li-front.stage1.x86_64 ..."
+mkdir -p "$ROOT/bootstrap/stage1"
+cp "$OUT/stage1_x86_64" "$ROOT/bootstrap/stage1/li-front.stage1.x86_64"
+( cd "$ROOT/bootstrap/stage1" && sha256sum li-front.stage1.x86_64 > SHA256SUMS )
+echo "[3/3] 原生 stage1 词法冒烟（examples/hello.li）..."
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+LI_FRONT_INPUT=examples/hello.li "$OUT/stage1_x86_64" > "$tmp/stage1.toks"
+"$LI" tokens examples/hello.li > "$tmp/seed.toks"
+cmp "$tmp/stage1.toks" "$tmp/seed.toks"
+echo "原生自举链完成：stage1_x86_64 = $(stat -c%s "$OUT/stage1_x86_64" 2>/dev/null || stat -f%z "$OUT/stage1_x86_64") 字节（stage2 原生发射器待实现）"

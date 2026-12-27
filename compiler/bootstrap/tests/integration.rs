@@ -1,10 +1,8 @@
 //! li 种子编译器 Rust 集成测试
 //!
-//! 覆盖：版本与目标注册表、字节码镜像构建/损坏检测/验证器负例、
-//! 原生 AArch64 Mach-O 构建与模拟执行、VM 与原生后端输出一致性、
-//! 词法/语法冒烟、函数对象编解码往返。
+//! 覆盖：版本与目标注册表、原生 AArch64 Mach-O 构建与模拟执行、
+//! x86-64 ELF64 原生构建与真机执行、跨原生后端输出一致性、词法/语法冒烟。
 
-use li_seed::bytecode::{self, LinkedImage};
 use li_seed::target;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -43,6 +41,11 @@ fn stderr_of(o: &std::process::Output) -> String {
     String::from_utf8_lossy(&o.stderr).to_string()
 }
 
+/// 直接启动本机原生 ELF 可执行文件（x86-64 Linux 宿主）
+fn run_native(path: &Path) -> std::process::Output {
+    Command::new(path).output().expect("启动原生 ELF 失败")
+}
+
 #[test]
 fn version_and_target_registry() {
     let o = run_li(&["version"]);
@@ -58,21 +61,21 @@ fn version_and_target_registry() {
         assert!(t.endian == "little" || t.endian == "big");
         if t.implemented {
             assert!(
-                t.id == "aarch64-apple-darwin" || t.id == "bytecode" || t.id == "x86_64-unknown-linux-gnu",
-                "M2 只应实现三个后端，发现 {}",
+                t.id == "aarch64-apple-darwin" || t.id == "x86_64-unknown-linux-gnu",
+                "M2 只应实现两个原生后端，发现 {}",
                 t.id
             );
         }
     }
     let impls: Vec<&str> = list.iter().filter(|t| t.implemented).map(|t| t.id.as_str()).collect();
-    assert_eq!(impls.len(), 3);
+    assert_eq!(impls.len(), 2);
     assert!(impls.contains(&"aarch64-apple-darwin"));
-    assert!(impls.contains(&"bytecode"));
     assert!(impls.contains(&"x86_64-unknown-linux-gnu"));
+    assert!(impls.contains(&"aarch64-apple-darwin") && impls.contains(&"x86_64-unknown-linux-gnu"));
 
     let j = run_li(&["targets", "--json"]);
     assert!(j.status.success());
-    assert!(stdout_of(&j).contains("\"id\": \"bytecode\""));
+    assert!(stdout_of(&j).contains("\"id\": \"x86_64-unknown-linux-gnu\""));
     assert!(stdout_of(&j).contains("\"implemented\": true"));
 }
 
@@ -88,23 +91,16 @@ fn unimplemented_target_is_rejected_truthfully() {
 }
 
 #[test]
-fn vm_and_native_backend_produce_same_output() {
+fn x86_and_aarch64_native_backends_produce_same_output() {
     ensure_build();
-    // 字节码后端
-    let o = run_li(&["build", "examples/hello.li", "-o", "build/rt_hello.libc"]);
-    assert!(o.status.success(), "{}", stderr_of(&o));
-    let img = fs::read(root().join("build/rt_hello.libc")).unwrap();
-    assert_eq!(&img[0..4], b"LIBC");
-    // 镜像可由库 API 解析并通过验证器
-    let parsed = LinkedImage::from_bytes(&img).expect("镜像解析失败");
-    bytecode::verify_image(&parsed).expect("镜像验证失败");
-    // VM 子进程运行
-    let v = run_li(&["vm", "build/rt_hello.libc"]);
-    assert!(v.status.success(), "{}", stderr_of(&v));
-    let vm_out = stdout_of(&v);
-    assert_eq!(vm_out, "你好，li 语言！\n");
+    // x86-64 原生 ELF64（真机执行）
+    let x = run_li(&["build", "examples/hello.li", "--target", "x86_64-unknown-linux-gnu", "-o", "build/rt_hello.x86"]);
+    assert!(x.status.success(), "{}", stderr_of(&x));
+    let xo = run_native(&root().join("build/rt_hello.x86"));
+    assert!(xo.status.success(), "{}", stderr_of(&xo));
+    assert_eq!(stdout_of(&xo), "你好，li 语言！\n");
 
-    // 原生 AArch64 Mach-O 后端
+    // AArch64 Mach-O 原生后端（模拟执行交叉验证）
     let n = run_li(&["build", "examples/hello.li", "--target", "aarch64-apple-darwin", "-o", "build/rt_hello.macho"]);
     assert!(n.status.success(), "{}", stderr_of(&n));
     let exe = fs::read(root().join("build/rt_hello.macho")).unwrap();
@@ -112,17 +108,17 @@ fn vm_and_native_backend_produce_same_output() {
     li_seed::macho_link::validate_macho_executable(&exe).expect("Mach-O 结构校验失败");
     let e = run_li(&["emu", "build/rt_hello.macho"]);
     assert!(e.status.success(), "{}", stderr_of(&e));
-    assert_eq!(stdout_of(&e), vm_out, "VM 与原生模拟器输出应完全一致");
+    assert_eq!(stdout_of(&e), stdout_of(&xo), "x86-64 与 AArch64 原生产物输出应完全一致");
 }
 
 #[test]
-fn native_sum_matches_vm_and_expected() {
+fn native_sum_matches_expected() {
     ensure_build();
-    let vm = run_li(&["run", "examples/native_sum.li"]);
-    assert!(vm.status.success(), "{}", stderr_of(&vm));
-    let vm_out = stdout_of(&vm);
+    let native = run_li(&["run", "examples/native_sum.li"]);
+    assert!(native.status.success(), "{}", stderr_of(&native));
+    let native_out = stdout_of(&native);
     let expected = "5050\n610\n-72\n0\n9223372036854775807\n-9223372036854775808\n原生后端：你好\n3\n2\n85\n-3\n-2\neven+gt\n7\n";
-    assert_eq!(vm_out, expected, "VM 输出与期望不符");
+    assert_eq!(native_out, expected, "x86-64 原生输出与期望不符");
 
     let b = run_li(&["build", "examples/native_sum.li", "--target", "aarch64-apple-darwin", "-o", "build/rt_native_sum"]);
     assert!(b.status.success(), "{}", stderr_of(&b));
@@ -138,64 +134,9 @@ fn native_panic_exit_code_is_101() {
     assert!(b.status.success(), "{}", stderr_of(&b));
     let emu = run_li(&["emu", "build/rt_native_panic"]);
     assert_eq!(emu.status.code(), Some(101), "stderr={}", stderr_of(&emu));
-    // M2：AArch64 原生 panic 消息写入 stderr（与 VM、x86-64 一致），stdout 不再混入
+    // AArch64 原生 panic 消息写入 stderr（与 x86-64 一致），stdout 不再混入
     assert!(stderr_of(&emu).contains("native panic"), "stderr={}", stderr_of(&emu));
     assert!(!stdout_of(&emu).contains("native panic"), "stdout 不应包含 panic 信息：{}", stdout_of(&emu));
-}
-
-#[test]
-fn corrupted_bytecode_images_are_rejected() {
-    ensure_build();
-    let o = run_li(&["build", "examples/hello.li", "-o", "build/rt_crc_base.libc"]);
-    assert!(o.status.success());
-    let base = fs::read(root().join("build/rt_crc_base.libc")).unwrap();
-
-    // 1) 翻转一个字节 → CRC 校验失败
-    let mut c1 = base.clone();
-    let last = c1.len() - 1;
-    c1[last] ^= 0xFF;
-    let e1 = LinkedImage::from_bytes(&c1).expect_err("CRC 损坏应被拒绝");
-    assert!(e1.contains("CRC32"), "实际错误：{}", e1);
-    fs::write(root().join("build/rt_bad_crc.libc"), &c1).unwrap();
-    let r1 = run_li(&["vm", "build/rt_bad_crc.libc"]);
-    assert!(!r1.status.success());
-
-    // 2) 魔数损坏
-    let mut c2 = base.clone();
-    c2[0] = b'X';
-    let e2 = LinkedImage::from_bytes(&c2).expect_err("魔数损坏应被拒绝");
-    assert!(e2.contains("魔数"), "实际错误：{}", e2);
-
-    // 3) 截断
-    let e3 = LinkedImage::from_bytes(&base[..10]).expect_err("截断镜像应被拒绝");
-    assert!(e3.contains("过短"), "实际错误：{}", e3);
-}
-
-#[test]
-fn validator_rejects_bad_opcode_and_bad_stack() {
-    ensure_build();
-    let o = run_li(&["build", "examples/hello.li", "-o", "build/rt_val_base.libc"]);
-    assert!(o.status.success());
-    let img = LinkedImage::from_bytes(&fs::read(root().join("build/rt_val_base.libc")).unwrap()).unwrap();
-
-    // 找到入口函数并把第一个操作码改为未定义操作码 0xFF
-    let entry = img.funcs[img.entry as usize].clone();
-    let mut bad_op = img.clone();
-    bad_op.code[entry.entry_offset as usize] = 0xFF;
-    let r = bytecode::verify_image(&bad_op);
-    assert!(r.is_err(), "非法操作码应被验证器拒绝");
-    let msg = r.unwrap_err();
-    assert!(msg.contains("操作码") || msg.contains("非法") || msg.contains("未知"), "实际错误：{}", msg);
-
-    // max_stack 置 0：任何压栈函数都会溢出最大栈
-    let mut bad_stack = img.clone();
-    bad_stack.funcs[img.entry as usize].max_stack = 0;
-    assert!(bytecode::verify_image(&bad_stack).is_err(), "max_stack=0 应被验证器拒绝");
-
-    // entry_offset 越界
-    let mut bad_off = img.clone();
-    bad_off.funcs[img.entry as usize].entry_offset = 7; // 非对齐入口
-    assert!(bytecode::verify_image(&bad_off).is_err(), "非对齐入口应被验证器拒绝");
 }
 
 #[test]
@@ -212,49 +153,6 @@ fn lexer_parser_smoke_and_errors() {
     assert!(parser::parse(lexer::tokenize("fn main( { }").unwrap()).is_err(), "括号不匹配应报语法错误");
     // 空语句与控制流省略分号应被接受
     assert!(parser::parse(lexer::tokenize("fn main() { ; let x: i64 = 1; if true { x; } while false { ; } }").unwrap()).is_ok());
-}
-
-#[test]
-fn function_object_encode_decode_roundtrip() {
-    use li_seed::lir::Ty;
-    use li_seed::bytecode::FunctionObj;
-    let f = FunctionObj {
-        sym: "main::demo".into(),
-        params: vec![Ty::I64, Ty::Str],
-        ret: Ty::I64,
-        local_count: 3,
-        max_stack: 8,
-        code: vec![0x01, 0, 0, 0, 0, 0, 0, 0, 0, 0x31],
-        relocs: vec![],
-        strings: vec!["你好".into(), "demo".into()],
-        is_test: false,
-    };
-    let bytes = bytecode::encode_func_obj(&f);
-    let back = bytecode::decode_func_obj(&bytes).expect("函数对象解码失败");
-    assert_eq!(back.sym, f.sym);
-    assert_eq!(back.params, f.params);
-    assert_eq!(back.ret, f.ret);
-    assert_eq!(back.local_count, f.local_count);
-    assert_eq!(back.max_stack, f.max_stack);
-    assert_eq!(back.code, f.code);
-    assert_eq!(back.strings, f.strings);
-    assert!(!back.is_test);
-    // 截断的函数对象必须被拒绝
-    assert!(bytecode::decode_func_obj(&bytes[..bytes.len() - 1]).is_err());
-}
-
-#[test]
-fn crc32_known_vectors() {
-    assert_eq!(bytecode::crc32(b""), 0);
-    assert_eq!(bytecode::crc32(b"123456789"), 0xCBF43926);
-    assert_eq!(bytecode::crc32(b"LIBC"), bytecode::crc32(b"LIBC"));
-}
-
-// ==================== M2：x86-64 ELF 原生后端集成测试 ====================
-
-/// 直接启动本机原生 ELF 可执行文件（x86-64 Linux 宿主）
-fn run_native(path: &Path) -> std::process::Output {
-    Command::new(path).output().expect("启动原生 ELF 失败")
 }
 
 #[test]
@@ -279,12 +177,12 @@ fn x86_64_elf_executable_structure_and_native_execution() {
     // 对象文件与汇编清单均已写出
     assert!(root().join("build/rt_x86_sum.o").exists(), "应写出 ELF64 可重定位对象");
     assert!(root().join("build/rt_x86_sum.s").exists(), "应写出 x86-64 汇编清单");
-    // 3) 真机直接执行并与 VM 输出逐字节一致
-    let vm = run_li(&["run", "examples/native_sum.li"]);
-    assert!(vm.status.success(), "{}", stderr_of(&vm));
+    // 3) 真机直接执行并与 `li run`（同样走原生 ELF）输出逐字节一致
+    let via_run = run_li(&["run", "examples/native_sum.li"]);
+    assert!(via_run.status.success(), "{}", stderr_of(&via_run));
     let native = run_native(&exe_path);
     assert_eq!(native.status.code(), Some(0), "native stderr={}", stderr_of(&native));
-    assert_eq!(stdout_of(&native), stdout_of(&vm), "x86-64 原生输出应与 VM 完全一致");
+    assert_eq!(stdout_of(&native), stdout_of(&via_run), "直接执行与 li run 原生输出应完全一致");
     // 4) 另一个示例：hello
     let hb = run_li(&["build", "examples/hello.li", "--target", "x86_64-unknown-linux-gnu", "-o", "build/rt_x86_hello"]);
     assert!(hb.status.success(), "{}", stderr_of(&hb));
@@ -294,33 +192,33 @@ fn x86_64_elf_executable_structure_and_native_execution() {
 }
 
 #[test]
-fn x86_64_m2_language_increments_match_vm_output() {
+fn x86_64_m2_language_increments_match_expected() {
     ensure_build();
-    let vm = run_li(&["run", "examples/native_ctrl.li"]);
-    assert!(vm.status.success(), "{}", stderr_of(&vm));
+    let via_run = run_li(&["run", "examples/native_ctrl.li"]);
+    assert!(via_run.status.success(), "{}", stderr_of(&via_run));
     let expected = "M2 原生子集验证\n16\n10\n65535\n18\n4950\n42\n-9223372036854775808\n";
-    assert_eq!(stdout_of(&vm), expected, "VM 输出与期望不符");
+    assert_eq!(stdout_of(&via_run), expected, "li run 输出与期望不符");
     let b = run_li(&["build", "examples/native_ctrl.li", "--target", "x86_64-unknown-linux-gnu", "-o", "build/rt_x86_ctrl"]);
     assert!(b.status.success(), "{}", stderr_of(&b));
     let n = run_native(&root().join("build/rt_x86_ctrl"));
     assert_eq!(n.status.code(), Some(0), "native stderr={}", stderr_of(&n));
-    assert_eq!(stdout_of(&n), expected, "x86-64 原生输出应与 VM 完全一致（区间 for、进制字面量、解引用）");
+    assert_eq!(stdout_of(&n), expected, "x86-64 原生输出与期望不符（区间 for、进制字面量、解引用）");
 }
 
 #[test]
-fn x86_64_native_strings_arrays_and_structs_match_vm() {
+fn x86_64_native_strings_arrays_and_structs_match_direct_run() {
     ensure_build();
     for (src, out_name) in [
         ("examples/native_str.li", "build/rt_x86_native_str"),
         ("examples/native_arr_struct.li", "build/rt_x86_native_arr_struct"),
     ] {
-        let vm = run_li(&["run", src]);
-        assert!(vm.status.success(), "VM {}: {}", src, stderr_of(&vm));
+        let via_run = run_li(&["run", src]);
+        assert!(via_run.status.success(), "li run {}: {}", src, stderr_of(&via_run));
         let b = run_li(&["build", src, "--target", "x86_64-unknown-linux-gnu", "-O1", "-o", out_name]);
         assert!(b.status.success(), "build {}: {}", src, stderr_of(&b));
         let n = run_native(&root().join(out_name));
         assert_eq!(n.status.code(), Some(0), "native {} stderr={}", src, stderr_of(&n));
-        assert_eq!(stdout_of(&n), stdout_of(&vm), "{} 原生输出应与 VM 完全一致", src);
+        assert_eq!(stdout_of(&n), stdout_of(&via_run), "{} 直接构建与 li run 输出应完全一致", src);
     }
 }
 
@@ -401,34 +299,27 @@ fn elf_linker_resolves_multiple_objects_and_detects_duplicates() {
 #[test]
 fn optimizer_v1_folds_reduces_and_preserves_semantics() {
     ensure_build();
-    // -O1（默认）：输出中应出现优化统计，且字节码镜像明显小于 -O0
-    let o1 = run_li(&["build", "examples/const_opt.li", "-v", "-o", "build/rt_opt_o1.libc"]);
+    // -O1（默认）：应打印优化统计，且 x86-64 原生产物不劣化并保持语义
+    let o1 = run_li(&["build", "examples/const_opt.li", "-v", "-o", "build/rt_opt_o1.x86"]);
     assert!(o1.status.success(), "{}", stderr_of(&o1));
     let e1 = stderr_of(&o1);
     assert!(e1.contains("[优化] -O1"), "默认应启用优化器并打印统计：{}", e1);
-    let s1 = fs::read(root().join("build/rt_opt_o1.libc")).unwrap();
-    let o0 = run_li(&["build", "examples/const_opt.li", "-O0", "-v", "-o", "build/rt_opt_o0.libc"]);
+    let s1 = fs::read(root().join("build/rt_opt_o1.o")).unwrap();
+    let o0 = run_li(&["build", "examples/const_opt.li", "-O0", "-v", "-o", "build/rt_opt_o0.x86"]);
     assert!(o0.status.success(), "{}", stderr_of(&o0));
     let e0 = stderr_of(&o0);
     assert!(!e0.contains("[优化]"), "-O0 不应输出优化统计：{}", e0);
-    let s0 = fs::read(root().join("build/rt_opt_o0.libc")).unwrap();
-    assert!(s1.len() < s0.len(), "-O1 镜像应小于 -O0：{} vs {}", s1.len(), s0.len());
+    let s0 = fs::read(root().join("build/rt_opt_o0.o")).unwrap();
+    assert!(s1.len() <= s0.len(), "-O1 对象不应大于 -O0：{} vs {}", s1.len(), s0.len());
     // 两个版本语义必须完全一致
-    let r1 = run_li(&["vm", "build/rt_opt_o1.libc"]);
-    let r0 = run_li(&["vm", "build/rt_opt_o0.libc"]);
+    let r1 = run_native(&root().join("build/rt_opt_o1.x86"));
+    let r0 = run_native(&root().join("build/rt_opt_o0.x86"));
     assert!(r1.status.success(), "{}", stderr_of(&r1));
     assert!(r0.status.success(), "{}", stderr_of(&r0));
     let expected = "const+opt\n7\n12\n6\n";
     assert_eq!(stdout_of(&r1), expected, "-O1 输出不符");
     assert_eq!(stdout_of(&r0), expected, "-O0 输出不符");
-    // 优化后的程序同样可通过 x86-64 原生后端生成并直接运行
-    let nx = run_li(&["build", "examples/const_opt.li", "--target", "x86_64-unknown-linux-gnu", "-o", "build/rt_opt_o1.x86"]);
-    assert!(nx.status.success(), "{}", stderr_of(&nx));
-    let run = run_native(&root().join("build/rt_opt_o1.x86"));
-    assert!(run.status.success(), "{}", stderr_of(&run));
-    assert_eq!(stdout_of(&run), expected, "x86-64 原生（优化后）输出不符");
 }
-
 
 #[test]
 fn unified_object_layer_parses_macho_and_elf_objects() {
@@ -466,8 +357,8 @@ fn unified_object_layer_parses_macho_and_elf_objects() {
 #[test]
 fn backend_caps_table_is_consistent_and_shared_by_native_backends() {
     ensure_build();
-    // 能力表：3 个已实现后端，格式/架构/验证方式齐全
-    assert_eq!(li_seed::object::all_caps().len(), 3);
+    // 能力表：2 个原生后端，格式/架构/验证方式齐全
+    assert_eq!(li_seed::object::all_caps().len(), 2);
     let xc = li_seed::object::caps_for("x86_64-unknown-linux-gnu").expect("x86-64 能力表");
     assert_eq!(xc.format, li_seed::object::ObjectFormat::Elf64);
     let ac = li_seed::object::caps_for("aarch64-apple-darwin").expect("aarch64 能力表");
@@ -477,9 +368,10 @@ fn backend_caps_table_is_consistent_and_shared_by_native_backends() {
     let out = run_li(&["caps"]);
     assert!(out.status.success(), "{}", stderr_of(&out));
     let text = stdout_of(&out);
-    for t in ["bytecode", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin"] {
+    for t in ["x86_64-unknown-linux-gnu", "aarch64-apple-darwin"] {
         assert!(text.contains(t), "li caps 应列出 {}：{}", t, text);
     }
+    assert!(text.contains("x86_64-unknown-linux-gnu") && text.contains("aarch64-apple-darwin"), "li caps 应列出两个原生后端：{}", text);
     // 能力表前置检查：x86-64 已支持 f64 标量；aarch64 仍需拒绝并指明能力类别
     let src = root().join("build/rt_caps_f64.li");
     fs::write(&src, "fn main() { let x: f64 = 1.5; if x > 0.0 { __println_i64(1); } }\n").unwrap();
@@ -491,8 +383,8 @@ fn backend_caps_table_is_consistent_and_shared_by_native_backends() {
     let e = stderr_of(&ra);
     assert!(e.contains("原生后端 M1 子集暂不支持") || e.contains("原生后端 M2 子集暂不支持"), "诊断应指明能力表：{}", e);
     assert!(e.contains("f64浮点"), "诊断应指明 f64 能力类别：{}", e);
-    // 同一 f64 程序在字节码（一等后端）上可运行
-    let vm = run_li(&["run", "build/rt_caps_f64.li"]);
-    assert!(vm.status.success(), "{}", stderr_of(&vm));
-    assert_eq!(stdout_of(&vm), "1\n", "VM 应正确执行 f64 比较");
+    // 同一 f64 程序经 x86-64 原生运行
+    let rx_run = run_native(&root().join("build/rt_caps_f64.x86"));
+    assert!(rx_run.status.success(), "{}", stderr_of(&rx_run));
+    assert_eq!(stdout_of(&rx_run), "1\n", "x86-64 原生应正确执行 f64 比较");
 }

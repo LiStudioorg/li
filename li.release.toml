@@ -17,8 +17,8 @@ edition = "2021"
 target_dir = "compiler/bootstrap/target"
 seed_binary = "compiler/bootstrap/target/release/li"
 front_main = "compiler/li-front/src/main.li"
-stage1_out = "build/selfhost/stage1_pkg.libc"
-stage2_out = "build/selfhost/stage2_pkg.libc"
+stage1_out = "build/selfhost/stage1_x86_64"
+stage2_out = "build/selfhost/stage2_x86_64"
 # 先 Rust 编译种子(stage0)，再由 seed 产出 li 自举编译器，之后用自举编译器编译自身
 bootstrap_order = ["stage0-rust", "stage1-seed-builds-front", "stage2-self-compile"]
 pin_cargo_lock = true

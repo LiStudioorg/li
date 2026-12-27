@@ -1,4 +1,4 @@
-// ai/nn 单元测试：数学函数精度、激活函数、softmax、线性层、交叉熵
+// ai/nn 单元测试：数学函数精度、激活函数、softmax、线性层、交叉熵 | EN: ai/nn unit tests: math accuracy, activations, softmax, linear layer, cross entropy
 
 use core::base;
 use ai::tensor;

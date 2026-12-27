@@ -1,5 +1,5 @@
-// io/console 单元测试：仅测纯格式化辅助函数（打印函数会污染测试行格式，改由
-// tests/e2e/console_output.li 端到端程序校验输出内容）
+// io/console 单元测试：仅测纯格式化辅助函数（打印函数会污染测试行格式，改由 | EN: io/console unit tests: only pure formatting helpers (printing would pollute test lines; covered by
+// tests/e2e/console_output.li 端到端程序校验输出内容） | EN: tests/e2e/console_output.li end-to-end program checks output)
 
 use core::base;
 

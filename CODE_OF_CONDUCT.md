@@ -1,11 +1,13 @@
-# 行为准则
+> English | [中文](CODE_OF_CONDUCT.zh.md)
 
-li 社区致力于提供开放、友善、无骚扰的协作环境，适用于所有仓库、Issue、PR 与讨论区。
+# Code of Conduct
 
-我们鼓励并期待：尊重不同观点与经验水平；给出具体、建设性的技术反馈；承认错误并帮助他人改进；聚焦问题本身而非攻击个人。
+The li community is committed to an open, friendly, harassment-free environment for all repositories, issues, PRs, and discussions.
 
-不可接受的行为包括：人身攻击、侮辱或贬低性言论；骚扰、歧视、未经同意的个人信息公开； spam 或恶意破坏；其他在专业协作环境中明显不当的行为。
+We encourage and expect: respect for different views and experience levels; concrete, constructive technical feedback; admitting mistakes and helping others improve; focusing on problems rather than attacking people.
 
-## 执行
+Unacceptable behavior includes: personal attacks, insults or demeaning remarks; harassment, discrimination, non-consensual disclosure of personal information; spam or malicious disruption; other clearly inappropriate behavior in a professional setting.
 
-发现违规可联系维护团队（`li63050a`）私下报告。维护者将公平、及时地审查并采取澄清、警告、临时或永久禁止参与等措施。举报人信息会保密。维护者也受本准则约束。
+## Enforcement
+
+Report violations privately to the maintainer (`li63050a`). Maintainers will review fairly and promptly and may clarify, warn, temporarily or permanently ban participation. Reporter identity stays confidential. Maintainers are also bound by this code.

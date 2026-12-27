@@ -1,8 +1,8 @@
-// 行注释到行尾
-/* 单行块注释 */
-/* 外层 /* 内嵌 */ 结束 */
-/** 文档块注释 **/
-fn /* 中间 */ f( ) {
-	// 制表符缩进与回车
+// 行注释到行尾 | EN: line comment runs to end of line
+/* 单行块注释 | EN: single-line block comment */
+/* 外层 /* 内嵌 | EN: nested */ | EN: outer */ 结束 */
+/** 文档块注释 | EN: doc block comment **/
+fn /* 中间 | EN: middle */ f( ) {
+	// 制表符缩进与回车 | EN: tab indentation and carriage return
 	x	=	1;   
 }

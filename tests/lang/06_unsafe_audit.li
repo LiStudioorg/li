@@ -1,20 +1,20 @@
-// 语言特性测试：unsafe 块显式声明（id/reason/invariant）与系统原语调用
+// 语言特性测试：unsafe 块显式声明（id/reason/invariant）与系统原语调用 | EN: Language feature test: explicit unsafe blocks (id/reason/invariant) and system primitive calls
 use core::base;
 
 #[test]
 fn t_unsafe_block_with_contract() {
     __test_begin("unsafe 块与契约字段");
-    // 允许策略下，unsafe 块必须携带非空 reason 与 invariant；此处读取单调递增的毫秒时钟
+    // 允许策略下，unsafe 块必须携带非空 reason 与 invariant；此处读取单调递增的毫秒时钟 | EN: under allow policy, unsafe block must carry non-empty reason and invariant; reads a monotonically increasing millisecond clock
     let t: i64 = unsafe(id = "test.clock", reason = "验证 unsafe 块语法与系统时钟原语", invariant = "返回值大于等于 0") {
         __sys_time_ms()
     };
     base::assert_true(t >= 0, "时钟毫秒非负");
-    // 连续两次读取应单调不减
+    // 连续两次读取应单调不减 | EN: two consecutive reads should be monotonically non-decreasing
     let t2: i64 = unsafe(id = "test.clock", reason = "验证时钟单调性", invariant = "第二次读取不小于第一次") {
         __sys_time_ms()
     };
     base::assert_true(t2 >= t, "时钟单调不减");
-    // unsafe 块也可作为表达式嵌入算术
+    // unsafe 块也可作为表达式嵌入算术 | EN: unsafe block can also be an expression embedded in arithmetic
     let doubled: i64 = unsafe(id = "test.clock2", reason = "块表达式返回值", invariant = "非负翻倍") {
         2 * __sys_time_ms()
     };

@@ -1,5 +1,5 @@
-// M2 语言增量测试：枚举（tag 化为 i64）与 match（穷尽性检查、通配/绑定、`|` 多模式、字面量模式）
-// 降级只使用 Const/Copy/Bin/JumpIfTrue/Jump/Label，因此 VM、AArch64、x86-64 三个后端通用。
+// M2 语言增量测试：枚举（tag 化为 i64）与 match（穷尽性检查、通配/绑定、`|` 多模式、字面量模式） | EN: M2 language increment test: enums (tagged i64) and match (exhaustiveness, wildcard/binding, `|` multi-pattern, literal patterns)
+// 降级只使用 Const/Copy/Bin/JumpIfTrue/Jump/Label，因此 AArch64 与 x86-64 两个原生后端通用。 | EN: lowering uses only Const/Copy/Bin/JumpIfTrue/Jump/Label, so it works on both native backends (AArch64 and x86-64).
 use core::base;
 
 enum Color {
@@ -49,7 +49,7 @@ fn t_enum_values_and_function_abi() {
     let c: Color = Color::Red;
     base::assert_eq_i64(color_code(c), 1, "Red → 1");
     base::assert_eq_i64(color_code(Color::Blue), 3, "Blue → 3");
-    // 枚举是 Copy：同一变量可重复使用
+    // 枚举是 Copy：同一变量可重复使用 | EN: enums are Copy: the same variable can be reused
     base::assert_eq_i64(color_code(c), 1, "c 可重复使用");
     base::assert_eq_i64(color_code(pick_color()), 3, "函数返回枚举");
     __test_end();
@@ -64,7 +64,7 @@ fn t_match_enum_exhaustive() {
     base::assert_eq_bool(is_vertical(Direction::West), false, "West 水平");
     base::assert_eq_i64(describe_dir(Direction::North), 10, "North");
     base::assert_eq_i64(describe_dir(Direction::East), 99, "通配分支");
-    // match 作为表达式参与 let 初始化
+    // match 作为表达式参与 let 初始化 | EN: match used as an expression in let initializer
     let d: Direction = Direction::West;
     let n: i64 = match d {
         Direction::West => 7,

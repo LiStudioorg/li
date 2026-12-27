@@ -1,4 +1,4 @@
-// 语言特性测试：分支、循环、break/continue、if 表达式、提前 return、作用域遮蔽
+// 语言特性测试：分支、循环、break/continue、if 表达式、提前 return、作用域遮蔽 | EN: Language feature test: branches, loops, break/continue, if expressions, early return, scope shadowing
 use core::base;
 
 fn classify(n: i64) -> str {
@@ -58,7 +58,7 @@ fn t_loops() {
     }
     base::assert_eq_i64(sum, 5050, "while 求和");
 
-    // continue 跳过偶数，只累加奇数
+    // continue 跳过偶数，只累加奇数 | EN: continue skips even numbers; accumulate only odd numbers
     let mut odd_sum: i64 = 0;
     let mut j: i64 = 0;
     while j < 10 {
@@ -79,7 +79,7 @@ fn t_loops() {
     }
     base::assert_eq_i64(k, 6, "loop + break");
 
-    // 嵌套循环：break 只跳出内层
+    // 嵌套循环：break 只跳出内层 | EN: nested loops: break exits only inner loop
     let mut count: i64 = 0;
     let mut a: i64 = 0;
     while a < 3 {

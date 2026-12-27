@@ -1,4 +1,4 @@
-// 负例：共享借用存活期间修改数组
+// 负例：共享借用存活期间修改数组 | EN: Negative: modify array while shared borrow is live
 fn main() {
     let mut v: [i64] = [1, 2];
     let r = &v;

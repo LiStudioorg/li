@@ -1,4 +1,4 @@
-// 控制台库端到端示例：输出固定内容供脚本比对
+// 控制台库端到端示例：输出固定内容供脚本比对 | EN: Console library end-to-end example: fixed output for script comparison
 use io::console;
 
 fn main() {

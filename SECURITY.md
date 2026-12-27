@@ -1,20 +1,22 @@
-# 安全策略
+> English | [中文](SECURITY.zh.md)
 
-## 支持版本
+# Security Policy
 
-当前仅维护 `main` 分支上的最新开发版本（`0.3.x-dev`）；发布后的 `v0.1.x` 安全补丁将视情况回移。
+## Supported Versions
 
-## 报告漏洞
+Only the latest development version on `main` (`0.3.x-dev`) is maintained; security backports to released `v0.1.x` are considered case by case.
 
-请不要通过公开 Issue 披露未修复漏洞。请使用 GitHub Security Advisory（私有漏洞报告）或邮件联系维护者 `li63050a`，内容包括：影响版本/提交、复现步骤或 PoC、影响评估、修复建议（可选）。
+## Reporting a Vulnerability
 
-我们会在 3 个工作日内确认收到，并在修复发布后公开致谢（如你愿意）。
+Do not disclose unfixed vulnerabilities in public issues. Use GitHub Security Advisory (private vulnerability reporting) or email maintainer `li63050a` with affected version/commit, reproduction steps or PoC, impact assessment, and optional fix suggestion.
 
-## 范围说明
+We confirm within 3 business days and publicly credit reporters after a fix is released if desired.
 
-- 编译器/VM/验证器内存安全与字节码验证绕过
-- `unsafe` 策略（`forbid/warn/allow`）绕过、审计报告伪造
-- 原生后端的 ELF/Mach-O/对象校验缺陷
-- 仓库或 CI 的密钥、凭据、供应链问题
+## Scope
 
-**审计提示**：仓库不应包含任何真实密钥/令牌/私有数据。如发现疑似凭据，请立即按漏洞上报，不要复制传播。
+- Compiler/native runtime memory safety and incorrect code generation
+- `unsafe` policy (`forbid/warn/allow`) bypass and audit report forgery
+- Native backend ELF/Mach-O/object validation flaws
+- Repository or CI secrets, credentials, and supply-chain issues
+
+**Audit note**: the repository must not contain real secrets/tokens/private data. If you find suspected credentials, report privately and do not copy or spread them.

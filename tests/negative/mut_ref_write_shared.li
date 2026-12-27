@@ -1,4 +1,4 @@
-// 负例：不能通过不可变借用写入（M2）
+// 负例：不能通过不可变借用写入（M2） | EN: Negative: cannot write through immutable borrow (M2)
 fn main() {
     let a: i64 = 1;
     let r = &a;

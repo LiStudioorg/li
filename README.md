@@ -2,11 +2,11 @@
 
 **English** | [简体中文](README.zh.md)
 
-**li** is a statically typed, compiled systems language with a fully self-developed toolchain: no LLVM/MLIR and no third-party compiler libraries. It ships its own lexer/parser, type and ownership checker, LIR optimizer, AArch64 Mach-O and x86-64 ELF64 native backends, assembler/object-file/linker, and a self-hosting frontend written in li itself (`compiler/li-front`). A full-native rewrite is underway: the goal is to move the entire compilation pipeline to native binaries and remove the legacy bytecode/VM path once the native backend takes over.
+**li** is a statically typed, compiled systems language with a fully self-developed toolchain: no LLVM/MLIR and no third-party compiler libraries. It ships its own lexer/parser, type and ownership checker, LIR optimizer, AArch64 Mach-O and x86-64 ELF64 native backends, assembler/object-file/linker, and a self-hosting frontend written in li itself (`compiler/li-front`). The compiler is fully native: `li build`, `li run`, and `li test` go straight from li source through LIR to native ELF64/Mach-O executables.
 
 - Website: <https://listudioorg.github.io/li/> · Documentation: <https://listudioorg.github.io/li/docs/>
 - License: [MIT OR Apache-2.0](LICENSE)
-- Docs: [docs/](docs/) · Bootstrapping and recovery: [BOOTSTRAP.md](BOOTSTRAP.md)
+- Docs: [docs/](docs/) · Bootstrapping and recovery: [BOOTSTRAP.md](BOOTSTRAP.md) (中文: [BOOTSTRAP.zh.md](BOOTSTRAP.zh.md))
 - Version: `0.3.0-dev` (M3 self-hosting milestone) · Roadmap: [ROADMAP.md](ROADMAP.md)
 
 ## Quick start (5 minutes)
@@ -75,7 +75,7 @@ li/
 └── .github/                 # CI, Issue/PR templates
 ```
 
-Workspace crates: `li-seed` (driver/sema/backends/VM), `li-ast`, `li-lexer`, `li-parser`, `li-astdump`, `li-tomlkit`. Build output still goes to `compiler/bootstrap/target/release/li` (see `.cargo/config.toml`) so script paths stay stable.
+Workspace crates: `li-seed` (driver/sema/native backends), `li-ast`, `li-lexer`, `li-parser`, `li-astdump`, `li-tomlkit`. Build output still goes to `compiler/bootstrap/target/release/li` (see `.cargo/config.toml`) so script paths stay stable.
 
 ## Language and backend capabilities
 
@@ -84,10 +84,10 @@ Workspace crates: `li-seed` (driver/sema/backends/VM), `li-ast`, `li-lexer`, `li
 | Lexer/parser, static types, move semantics and borrow checking, `unsafe(id,reason,invariant)` three-tier audit | ✅ |
 | `struct`, arrays, `enum`/`match`, `&mut` local exclusive borrows, `impl` methods and associated functions, `const` | ✅ |
 | LIR optimizer v1 (constant folding, algebraic simplification, jump simplification, DCE) | ✅ on by default (`-O1`) |
-| Bytecode `.libc` + stack VM | legacy path, to be removed after native backend takeover |
+| Native-only pipeline (`li build`/`run`/`test` → native ELF64/Mach-O) | ✅ |
 | AArch64 assembler → Mach-O → in-house linker (`aarch64-apple-darwin`, cross-validated with in-house emulator) | ✅ |
 | x86-64 encoder → ELF64 → in-house linker (`x86_64-unknown-linux-gnu`, runs directly on host) | ✅ |
-| li self-hosting frontend: lexer/parser/bytecode emitter, multi-module package mode, f64/array index assignment/builtin `__str_ord` | 🚧 M3 in progress |
+| li self-hosting frontend: lexer/parser/LASM emitter; native x86-64 stage1 ELF passes lexer differential samples | 🚧 M3 in progress (native x86-64 emitter for stage2 pending) |
 | Other targets (GPU/NPU/DSP/FPGA/mobile/bare-metal, 78 total) | registered, not implemented (reported honestly) |
 | Generics/traits/closures/enums with payloads, etc. | ⏳ see ROADMAP |
 

@@ -1,4 +1,4 @@
-// 负例：可变借用存活期间不能取共享借用（M2）
+// 负例：可变借用存活期间不能取共享借用（M2） | EN: Negative: cannot take shared borrow while mutable borrow is live (M2)
 fn main() {
     let mut a: i64 = 1;
     let r = &mut a;

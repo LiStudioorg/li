@@ -1,52 +1,52 @@
 // =====================================================================
-// li 官方库 · platform/abi（ABI 常量库）
-// 职责：描述 M1 已实现目标的 ABI 约定：LP64、小端、8 字节指针、16 字节栈对齐、
-//       16KiB 内存页（对应 aarch64-apple-darwin 链接器布局的 0x4000 页对齐）。
-// 说明：纯常量函数，零 unsafe。
+// li 官方库 · platform/abi（ABI 常量库） | EN: li official library · platform/abi (ABI constants library)
+// 职责：描述 M1 已实现目标的 ABI 约定：LP64、小端、8 字节指针、16 字节栈对齐、 | EN: Responsibility: describe ABI conventions of implemented targets: LP64, little-endian, 8-byte pointers, 16-byte stack alignment, etc.
+//       16KiB 内存页（对应 aarch64-apple-darwin 链接器布局的 0x4000 页对齐）。 | EN: 16KiB memory page (matches 0x4000 page alignment of the aarch64-apple-darwin linker layout).
+// 说明：纯常量函数，零 unsafe。 | EN: Note: pure constant functions, zero unsafe.
 // =====================================================================
 use core::base;
 
-/// 指针位宽（位）。
+/// 指针位宽（位）。 | EN: Pointer width in bits.
 pub fn pointer_bits() -> i64 {
     return 64;
 }
 
-/// 指针字节数。
+/// 指针字节数。 | EN: Pointer size in bytes.
 pub fn pointer_bytes() -> i64 {
     return 8;
 }
 
-/// 是否小端字节序。
+/// 是否小端字节序。 | EN: Whether little-endian.
 pub fn is_little_endian() -> bool {
     return true;
 }
 
-/// i64 字节数。
+/// i64 字节数。 | EN: Size of i64 in bytes.
 pub fn i64_bytes() -> i64 {
     return 8;
 }
 
-/// f64 字节数（IEEE-754 双精度）。
+/// f64 字节数（IEEE-754 双精度）。 | EN: Size of f64 in bytes (IEEE-754 double).
 pub fn f64_bytes() -> i64 {
     return 8;
 }
 
-/// 栈指针对齐（AAPCS64：SP 必须 16 字节对齐）。
+/// 栈指针对齐（AAPCS64：SP 必须 16 字节对齐）。 | EN: Stack pointer alignment (AAPCS64: SP must be 16-byte aligned).
 pub fn stack_alignment() -> i64 {
     return 16;
 }
 
-/// 内存页大小（Darwin ARM64 16KiB 页）。
+/// 内存页大小（Darwin ARM64 16KiB 页）。 | EN: Memory page size (Darwin ARM64 16KiB pages).
 pub fn page_size() -> i64 {
     return 16384;
 }
 
-/// 整数是否为 2 的幂（正数）。
+/// 整数是否为 2 的幂（正数）。 | EN: Whether integer is a power of two (positive).
 pub fn is_power_of_two(x: i64) -> bool {
     return x > 0 && (x & (x - 1)) == 0;
 }
 
-/// 向上对齐到 align 的倍数（align 必须是 2 的幂）。
+/// 向上对齐到 align 的倍数（align 必须是 2 的幂）。 | EN: Align up to a multiple of align (align must be a power of two).
 pub fn align_up(v: i64, align: i64) -> i64 {
     if !is_power_of_two(align) {
         __panic("abi::align_up：align 必须是 2 的幂");
@@ -54,7 +54,7 @@ pub fn align_up(v: i64, align: i64) -> i64 {
     return (v + align - 1) / align * align;
 }
 
-/// 向下对齐到 align 的倍数（align 必须是 2 的幂）。
+/// 向下对齐到 align 的倍数（align 必须是 2 的幂）。 | EN: Align down to a multiple of align (align must be a power of two).
 pub fn align_down(v: i64, align: i64) -> i64 {
     if !is_power_of_two(align) {
         __panic("abi::align_down：align 必须是 2 的幂");
@@ -62,12 +62,12 @@ pub fn align_down(v: i64, align: i64) -> i64 {
     return (v / align) * align;
 }
 
-/// ABI 名称标识。
+/// ABI 名称标识。 | EN: ABI name identifier.
 pub fn abi_name() -> str {
     return "lp64-little-endian";
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn abi_self_check() -> bool {
     return base::max_i64(5, 5) == 5;
 }

@@ -1,21 +1,21 @@
 // =====================================================================
-// li 官方库 · net/tcp（TCP 网络库）
-// 职责：TCP 客户端连接、发送、接收、关闭，以及 "host:port" 地址解析。
-// 不安全边界：4 个底层调用（__tcp_*）都是宿主网络系统调用，分别封装在带
-//   id/reason/invariant 的 unsafe 块内；对外暴露安全函数。
-// 错误约定：connect 失败返回 -1；send 返回发送字节数或 -1；recv 失败返回空串；
-//           close 返回 0 或 -1。
+// li 官方库 · net/tcp（TCP 网络库） | EN: li official library · net/tcp (TCP networking library)
+// 职责：TCP 客户端连接、发送、接收、关闭，以及 "host:port" 地址解析。 | EN: Responsibility: TCP client connect, send, recv, close, and "host:port" address parsing.
+// 不安全边界：4 个底层调用（__tcp_*）都是宿主网络系统调用，分别封装在带 | EN: Unsafe boundaries: the 4 low-level calls (__tcp_*) are host network syscalls, each wrapped in audited
+//   id/reason/invariant 的 unsafe 块内；对外暴露安全函数。 | EN: inside unsafe blocks with id/reason/invariant; expose safe functions externally.
+// 错误约定：connect 失败返回 -1；send 返回发送字节数或 -1；recv 失败返回空串； | EN: Error convention: connect failure returns -1; send returns bytes sent or -1; recv returns empty string on failure;
+//           close 返回 0 或 -1。 | EN: close returns 0 or -1.
 // =====================================================================
 use core::base;
 
-/// 解析结果：host、port（失败为 -1）、valid。
+/// 解析结果：host、port（失败为 -1）、valid。 | EN: Parse result: host, port (-1 on failure), valid.
 pub struct HostPort {
     host: str,
     port: i64,
     valid: bool,
 }
 
-/// 解析 "host:port"（以最后一个 ':' 分隔；port 必须为 0..65535 的十进制数）。
+/// 解析 "host:port"（以最后一个 ':' 分隔；port 必须为 0..65535 的十进制数）。 | EN: Parse "host:port" (split at last ':'; port must be decimal 0..65535).
 pub fn parse_host_port(s: str) -> HostPort {
     let n: i64 = s.len();
     let mut idx: i64 = -1;
@@ -52,16 +52,16 @@ pub fn parse_host_port(s: str) -> HostPort {
     return HostPort { host: host, port: out_port, valid: valid };
 }
 
-/// 连接 host:port；返回连接句柄（>= 0）或 -1。
+/// 连接 host:port；返回连接句柄（>= 0）或 -1。 | EN: Connect to host:port; returns connection handle (>= 0) or -1.
 pub fn connect(host: str, port: i64) -> i64 {
     let mut conn: i64 = -1;
-    unsafe(id = "net.tcp.connect", reason = "建立 TCP 连接必须发起网络系统调用", invariant = "成功返回非负句柄并登记到 VM 连接表；失败返回 -1，不产生半开连接") {
+    unsafe(id = "net.tcp.connect", reason = "建立 TCP 连接必须发起网络系统调用", invariant = "成功返回非负句柄并登记到运行时连接表；失败返回 -1，不产生半开连接") {
         conn = __tcp_connect(host, port);
     }
     return conn;
 }
 
-/// 发送字符串（UTF-8 字节）；返回发送字节数或 -1。
+/// 发送字符串（UTF-8 字节）；返回发送字节数或 -1。 | EN: Send a string (UTF-8 bytes); returns bytes sent or -1.
 pub fn send(conn: i64, data: str) -> i64 {
     let mut n: i64 = -1;
     unsafe(id = "net.tcp.send", reason = "向套接字写数据必须发起网络系统调用", invariant = "仅作用于已连接句柄；失败返回 -1 不 panic") {
@@ -70,7 +70,7 @@ pub fn send(conn: i64, data: str) -> i64 {
     return n;
 }
 
-/// 最多接收 max_bytes 字节并转为 UTF-8 字符串；失败或对端关闭返回空串。
+/// 最多接收 max_bytes 字节并转为 UTF-8 字符串；失败或对端关闭返回空串。 | EN: Receive at most max_bytes bytes as UTF-8 string; empty string on failure or peer close.
 pub fn recv(conn: i64, max_bytes: i64) -> str {
     let mut data: str = "";
     unsafe(id = "net.tcp.recv", reason = "从套接字读数据必须发起网络系统调用", invariant = "读到至多 max_bytes 字节；失败返回空串") {
@@ -79,16 +79,16 @@ pub fn recv(conn: i64, max_bytes: i64) -> str {
     return data;
 }
 
-/// 关闭连接；成功返回 0。
+/// 关闭连接；成功返回 0。 | EN: Close connection; returns 0 on success.
 pub fn close(conn: i64) -> i64 {
     let mut rc: i64 = -1;
-    unsafe(id = "net.tcp.close", reason = "关闭套接字必须发起网络系统调用", invariant = "句柄从 VM 连接表移除；重复关闭返回 -1") {
+    unsafe(id = "net.tcp.close", reason = "关闭套接字必须发起网络系统调用", invariant = "句柄从运行时连接表移除；重复关闭返回 -1") {
         rc = __tcp_close(conn);
     }
     return rc;
 }
 
-/// 一次性请求-响应：连接 → 发送 → 接收 → 关闭，返回响应文本；连接失败返回空串。
+/// 一次性请求-响应：连接 → 发送 → 接收 → 关闭，返回响应文本；连接失败返回空串。 | EN: One-shot request/response: connect -> send -> recv -> close, returning response text; empty string on connect failure.
 pub fn request_once(host: str, port: i64, payload: str, max_bytes: i64) -> str {
     let conn: i64 = connect(host, port);
     if conn < 0 {
@@ -104,7 +104,7 @@ pub fn request_once(host: str, port: i64, payload: str, max_bytes: i64) -> str {
     return resp;
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn tcp_self_check() -> bool {
     return base::min_i64(4, 9) == 4;
 }

@@ -1,4 +1,4 @@
-// 负例：共享借用存活期间不能再取 &mut（独占性）（M2）
+// 负例：共享借用存活期间不能再取 &mut（独占性）（M2） | EN: Negative: cannot take &mut while a shared borrow is live (exclusivity) (M2)
 fn main() {
     let mut a: i64 = 1;
     let b = &a;

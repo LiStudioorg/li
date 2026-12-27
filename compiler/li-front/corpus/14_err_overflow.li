@@ -1,2 +1,2 @@
-// 词法负例：整数字面量溢出
+// 词法负例：整数字面量溢出 | EN: lex negative: integer literal overflow
 9223372036854775808

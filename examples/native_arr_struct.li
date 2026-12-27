@@ -1,4 +1,4 @@
-// 原生 x86-64 数组与结构体验证：与 VM 输出逐字节差分
+// 原生 x86-64 数组与结构体验证：与 li run 输出逐字节差分 | EN: Native x86-64 array/struct verification: byte-for-byte differential with li run output
 struct Point {
     x: i64,
     y: i64,

@@ -1,4 +1,4 @@
-// M2 语言增量测试：结构体/枚举 `impl` 方法（`self` 按值、`&self` 只读借用）与关联函数
+// M2 语言增量测试：结构体/枚举 `impl` 方法（`self` 按值、`&self` 只读借用）与关联函数 | EN: M2 language increment test: struct/enum `impl` methods (`self` by value, `&self` read-only borrow) and associated functions
 use core::base;
 
 struct Point {
@@ -20,7 +20,7 @@ impl Point {
     }
 
     fn doubled(&self) -> i64 {
-        // 方法体内通过 self 调用同类其它方法
+        // 方法体内通过 self 调用同类其它方法 | EN: calling another method of the same type through self inside a method
         return self.sum() * 2;
     }
 
@@ -67,7 +67,7 @@ fn t_methods_ref_and_chain() {
     let q: Point = p.with_x(10);
     base::assert_eq_i64(q.sum(), 14, "with_x 返回新结构体");
     base::assert_eq_i64(p.sum(), 7, "原值不变");
-    // 借用变量作为接收者调用 &self 方法
+    // 借用变量作为接收者调用 &self 方法 | EN: borrow variable as receiver to call &self method
     let r = &p;
     base::assert_eq_i64(r.sum(), 7, "通过 &Point 调用方法");
     __test_end();

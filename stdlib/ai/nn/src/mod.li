@@ -1,21 +1,21 @@
 // =====================================================================
-// li 官方库 · ai/nn（神经网络基础库）
-// 职责：在 M1 无浮点数学内建的情况下，用纯 li 实现 exp/ln/sqrt 及常用激活、
-//       softmax、线性层前向、交叉熵损失等神经网络原语。
-// 实现：全部纯计算、零 unsafe；数值精度约 1e-12（exp 用范围缩减+泰勒级数）。
+// li 官方库 · ai/nn（神经网络基础库） | EN: li official library · ai/nn (neural-network foundations)
+// 职责：在 M1 无浮点数学内建的情况下，用纯 li 实现 exp/ln/sqrt 及常用激活、 | EN: Responsibility: pure-li implementations of exp/ln/sqrt and common activations without float math built-ins in M1,
+//       softmax、线性层前向、交叉熵损失等神经网络原语。 | EN: Neural-network primitives such as softmax, linear-layer forward pass, and cross-entropy loss.
+// 实现：全部纯计算、零 unsafe；数值精度约 1e-12（exp 用范围缩减+泰勒级数）。 | EN: Implementation: pure computation, zero unsafe; numeric precision ~1e-12 (exp uses range reduction + Taylor series).
 // =====================================================================
 use core::base;
 use ai::tensor;
 
-/// 空 f64 数组。
+/// 空 f64 数组。 | EN: Empty f64 array.
 fn empty_f64() -> [f64] {
     let mut a: [f64] = [0.0];
     a.pop();
     return a;
 }
 
-/// 自然指数 e^x。
-/// 算法：把 x 缩减为 x/1024（绝对值 ≤ ~0.7），泰勒展开 14 项，再平方 10 次还原。
+/// 自然指数 e^x。 | EN: Natural exponential e^x.
+/// 算法：把 x 缩减为 x/1024（绝对值 ≤ ~0.7），泰勒展开 14 项，再平方 10 次还原。 | EN: Algorithm: scale x to x/1024 (|x| <= ~0.7), 14-term Taylor series, then square 10 times.
 pub fn exp_f64(x: f64) -> f64 {
     let mut v: f64 = x;
     if v > 700.0 {
@@ -41,8 +41,8 @@ pub fn exp_f64(x: f64) -> f64 {
     return sum;
 }
 
-/// 自然对数 ln(x)，定义域 x > 0（否则 panic）。
-/// 算法：先规约 x = m * 2^k，m ∈ [1,2)，再用 ln(m) = 2*(z + z^3/3 + ...), z=(m-1)/(m+1)。
+/// 自然对数 ln(x)，定义域 x > 0（否则 panic）。 | EN: Natural log ln(x), domain x > 0 (panics otherwise).
+/// 算法：先规约 x = m * 2^k，m ∈ [1,2)，再用 ln(m) = 2*(z + z^3/3 + ...), z=(m-1)/(m+1)。 | EN: Algorithm: first reduce x = m * 2^k, m in [1,2), then ln(m) = 2*(z + z^3/3 + ...), z=(m-1)/(m+1).
 pub fn ln_f64(x: f64) -> f64 {
     if x <= 0.0 {
         __panic("nn::ln_f64：定义域要求 x > 0");
@@ -70,7 +70,7 @@ pub fn ln_f64(x: f64) -> f64 {
     return 2.0 * sum + (k as f64) * 0.6931471805599453;
 }
 
-/// 平方根（牛顿迭代；x <= 0 返回 0）。
+/// 平方根（牛顿迭代；x <= 0 返回 0）。 | EN: Square root (Newton iteration; returns 0 for x <= 0).
 pub fn sqrt_f64(x: f64) -> f64 {
     if x <= 0.0 {
         return 0.0;
@@ -84,7 +84,7 @@ pub fn sqrt_f64(x: f64) -> f64 {
     return g;
 }
 
-/// ReLU 激活。
+/// ReLU 激活。 | EN: ReLU activation.
 pub fn relu(x: f64) -> f64 {
     if x > 0.0 {
         return x;
@@ -92,7 +92,7 @@ pub fn relu(x: f64) -> f64 {
     return 0.0;
 }
 
-/// Sigmoid 激活：1 / (1 + e^{-x})。
+/// Sigmoid 激活：1 / (1 + e^{-x})。 | EN: Sigmoid activation: 1 / (1 + e^{-x}).
 pub fn sigmoid(x: f64) -> f64 {
     if x >= 0.0 {
         let e: f64 = exp_f64(-x);
@@ -102,7 +102,7 @@ pub fn sigmoid(x: f64) -> f64 {
     return e2 / (1.0 + e2);
 }
 
-/// Tanh 激活（输入先夹在 [-20, 20] 内以保证数值稳定）。
+/// Tanh 激活（输入先夹在 [-20, 20] 内以保证数值稳定）。 | EN: Tanh activation (clamp input to [-20, 20] for numerical stability).
 pub fn tanh_f64(x: f64) -> f64 {
     let mut v: f64 = x;
     if v > 20.0 {
@@ -115,7 +115,7 @@ pub fn tanh_f64(x: f64) -> f64 {
     return (e2 - 1.0) / (e2 + 1.0);
 }
 
-/// 对张量逐元素 ReLU。
+/// 对张量逐元素 ReLU。 | EN: Elementwise ReLU on a tensor.
 pub fn relu_tensor(t: &tensor::Tensor) -> tensor::Tensor {
     let n: i64 = t.data.len();
     let mut d: [f64] = empty_f64();
@@ -127,7 +127,7 @@ pub fn relu_tensor(t: &tensor::Tensor) -> tensor::Tensor {
     return tensor::Tensor { shape: t.shape.clone(), data: d };
 }
 
-/// 对张量逐元素 Sigmoid。
+/// 对张量逐元素 Sigmoid。 | EN: Elementwise Sigmoid on a tensor.
 pub fn sigmoid_tensor(t: &tensor::Tensor) -> tensor::Tensor {
     let n: i64 = t.data.len();
     let mut d: [f64] = empty_f64();
@@ -139,7 +139,7 @@ pub fn sigmoid_tensor(t: &tensor::Tensor) -> tensor::Tensor {
     return tensor::Tensor { shape: t.shape.clone(), data: d };
 }
 
-/// 一维 Softmax（减去最大值保证数值稳定）。
+/// 一维 Softmax（减去最大值保证数值稳定）。 | EN: 1D Softmax (subtract maximum for numerical stability).
 pub fn softmax(x: &[f64]) -> [f64] {
     let n: i64 = x.len();
     if n == 0 {
@@ -171,7 +171,7 @@ pub fn softmax(x: &[f64]) -> [f64] {
     return out;
 }
 
-/// 线性层前向：y = x · w + b；x[batch,in]，w[in,out]，b[out]。
+/// 线性层前向：y = x · w + b；x[batch,in]，w[in,out]，b[out]。 | EN: Linear layer forward pass: y = x · w + b; x[batch,in], w[in,out], b[out].
 pub fn linear_forward(x: &tensor::Tensor, w: &tensor::Tensor, b: &[f64]) -> tensor::Tensor {
     if x.shape.len() != 2 || w.shape.len() != 2 {
         __panic("nn::linear_forward：x 与 w 必须是二维矩阵");
@@ -195,7 +195,7 @@ pub fn linear_forward(x: &tensor::Tensor, w: &tensor::Tensor, b: &[f64]) -> tens
     return tensor::Tensor { shape: [rows, out_dim], data: d };
 }
 
-/// 扁平 argmax：返回最大元素下标（空输入 panic）。
+/// 扁平 argmax：返回最大元素下标（空输入 panic）。 | EN: Flat argmax: index of maximum element (panics on empty input).
 pub fn argmax(x: &[f64]) -> i64 {
     let n: i64 = x.len();
     if n == 0 {
@@ -212,7 +212,7 @@ pub fn argmax(x: &[f64]) -> i64 {
     return best;
 }
 
-/// 交叉熵损失：-ln(probs[label])。
+/// 交叉熵损失：-ln(probs[label])。 | EN: Cross-entropy loss: -ln(probs[label]).
 pub fn cross_entropy_loss(probs: &[f64], label: i64) -> f64 {
     if label < 0 || label >= probs.len() {
         __panic("nn::cross_entropy_loss：label 越界");
@@ -224,7 +224,7 @@ pub fn cross_entropy_loss(probs: &[f64], label: i64) -> f64 {
     return -ln_f64(p);
 }
 
-/// One-hot 编码（length 维）。
+/// One-hot 编码（length 维）。 | EN: One-hot encoding (length dimensions).
 pub fn one_hot(label: i64, length: i64) -> [f64] {
     if label < 0 || label >= length {
         __panic("nn::one_hot：label 越界");
@@ -242,7 +242,7 @@ pub fn one_hot(label: i64, length: i64) -> [f64] {
     return out;
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn nn_self_check() -> bool {
     return base::abs_i64(-1) == 1;
 }

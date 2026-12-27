@@ -51,7 +51,7 @@ for f, expect, extra, desc in NEG_CASES:
     if extra:
         cmd = [LI] + extra[:1] + [f] + extra[1:]
     else:
-        cmd = [LI, "build", f, "-o", "build/neg_out.libc"]
+        cmd = [LI, "build", f, "-o", "build/neg_out.x86"]
     p = subprocess.run(cmd, capture_output=True, text=True)
     out = p.stdout + p.stderr
     ok = (p.returncode != 0) and (expect in out)
@@ -66,14 +66,14 @@ def run(cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 # 1) forbid 策略：库内存在 unsafe 块必须编译失败
-p = run([LI, "build", "libs/sys/fs/src/mod.li", "--policy", "forbid", "-o", "build/neg_out.libc"])
+p = run([LI, "build", "libs/sys/fs/src/mod.li", "--policy", "forbid", "-o", "build/neg_out.x86"])
 ok = p.returncode != 0 and "forbid" in (p.stdout + p.stderr)
 print(f"  [{'通过' if ok else '失败'}] 策略 forbid：libs/sys/fs 编译被拒绝（退出码 {p.returncode}）")
 if not ok:
     fail += 1; print(p.stdout + p.stderr)
 
 # 2) warn 策略：编译成功但给出警告
-p = run([LI, "build", "tests/e2e/fs_roundtrip.li", "--policy", "warn", "-o", "build/neg_warn.libc"])
+p = run([LI, "build", "tests/e2e/fs_roundtrip.li", "--policy", "warn", "-o", "build/neg_warn.x86"])
 ok = p.returncode == 0 and "警告：使用了 unsafe 块" in (p.stdout + p.stderr)
 print(f"  [{'通过' if ok else '失败'}] 策略 warn：给出警告且编译成功（退出码 {p.returncode}）")
 if not ok:

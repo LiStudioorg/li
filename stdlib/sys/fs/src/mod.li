@@ -1,14 +1,14 @@
 // =====================================================================
-// li 官方库 · sys/fs（文件系统库）
-// 职责：以 UTF-8 文本方式读写文件、按行/整数读取的辅助函数。
-// 不安全边界：
-//   - read_text：底层 __sys_read_file 为宿主系统调用，失败返回空串；
-//   - write_text：底层 __sys_write_file 为宿主系统调用，失败返回 -1。
-//   两者 unsafe 块均声明 reason 与 invariant，受 `li audit` 审计。
+// li 官方库 · sys/fs（文件系统库） | EN: li official library · sys/fs (filesystem library)
+// 职责：以 UTF-8 文本方式读写文件、按行/整数读取的辅助函数。 | EN: Responsibility: UTF-8 text file read/write and line/integer helper functions.
+// 不安全边界： | EN: Unsafe boundaries:
+//   - read_text：底层 __sys_read_file 为宿主系统调用，失败返回空串； | EN: - read_text: underlying __sys_read_file is a host syscall; empty string on failure;
+//   - write_text：底层 __sys_write_file 为宿主系统调用，失败返回 -1。 | EN: - write_text: underlying __sys_write_file is a host syscall; -1 on failure.
+//   两者 unsafe 块均声明 reason 与 invariant，受 `li audit` 审计。 | EN: Both unsafe blocks declare reason and invariant and are audited by `li audit`.
 // =====================================================================
 use core::base;
 
-/// 读取整个文本文件；文件不存在或不可读时返回空串（不 panic）。
+/// 读取整个文本文件；文件不存在或不可读时返回空串（不 panic）。 | EN: Read entire text file; returns empty string if missing or unreadable (no panic).
 pub fn read_text(path: str) -> str {
     let mut content: str = "";
     unsafe(id = "sys.fs.read_file", reason = "读取宿主文件必须发起文件系统系统调用", invariant = "返回值为合法 UTF-8 字符串；失败时为空串，不泄漏句柄") {
@@ -17,7 +17,7 @@ pub fn read_text(path: str) -> str {
     return content;
 }
 
-/// 覆盖写入文本文件；成功返回 0，失败返回 -1。
+/// 覆盖写入文本文件；成功返回 0，失败返回 -1。 | EN: Overwrite a text file; returns 0 on success, -1 on failure.
 pub fn write_text(path: str, data: str) -> i64 {
     let mut rc: i64 = -1;
     unsafe(id = "sys.fs.write_file", reason = "写入宿主文件必须发起文件系统系统调用", invariant = "成功返回 0 且文件内容等于 data；失败返回 -1 且不 panic") {
@@ -26,7 +26,7 @@ pub fn write_text(path: str, data: str) -> i64 {
     return rc;
 }
 
-/// 读取文本，失败或为空时返回 fallback。
+/// 读取文本，失败或为空时返回 fallback。 | EN: Read text; returns fallback on failure or empty.
 pub fn read_text_or(path: str, fallback: str) -> str {
     let s = read_text(path);
     if s.len() == 0 {
@@ -35,19 +35,19 @@ pub fn read_text_or(path: str, fallback: str) -> str {
     return s;
 }
 
-/// 写入一行文本（在 data 末尾追加换行符）。
+/// 写入一行文本（在 data 末尾追加换行符）。 | EN: Write one line of text (append newline to data).
 pub fn write_line(path: str, data: str) -> i64 {
     return write_text(path, data + "\n");
 }
 
-/// 读取文件并解析为 i64；文件不存在或内容非法时返回 fallback。
+/// 读取文件并解析为 i64；文件不存在或内容非法时返回 fallback。 | EN: Read file and parse as i64; returns fallback if missing or invalid.
 pub fn read_i64_or(path: str, fallback: i64) -> i64 {
     let s = read_text(path);
     if s.len() == 0 {
         return fallback;
     }
     let mut t: str = s;
-    // 去掉末尾空白与换行
+    // 去掉末尾空白与换行 | EN: trim trailing whitespace and newlines
     while t.len() > 0 {
         let b: i64 = t.byte_at(t.len() - 1);
         if b == 10 || b == 13 || b == 32 || b == 9 {
@@ -67,7 +67,7 @@ pub fn read_i64_or(path: str, fallback: i64) -> i64 {
     return n;
 }
 
-/// 统计文本行数（空串视为 0 行；末尾换行不额外计一行）。
+/// 统计文本行数（空串视为 0 行；末尾换行不额外计一行）。 | EN: Count text lines (empty string is 0 lines; trailing newline does not add a line).
 pub fn count_lines(text: str) -> i64 {
     let n: i64 = text.len();
     if n == 0 {
@@ -76,7 +76,7 @@ pub fn count_lines(text: str) -> i64 {
     let mut lines: i64 = 1;
     let mut i: i64 = 0;
     while i < n {
-        // 按字符切片比较（byte_at 为 UTF-8 字节下标，不适用于含中文的字符计数）
+        // 按字符切片比较（byte_at 为 UTF-8 字节下标，不适用于含中文的字符计数） | EN: Compare by character slices (byte_at is a UTF-8 byte index, not for Chinese character counts)
         if text.slice(i, i + 1) == "\n" && i + 1 < n {
             lines = lines + 1;
         }

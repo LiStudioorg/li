@@ -1,7 +1,7 @@
-// M2 原生示例：枚举（tag 化为 i64）+ match 降级在三条后端（VM / AArch64 / x86-64）通用
-// 构建：li build examples/native_enum.li --target x86_64-unknown-linux-gnu -o build/native_enum.x86
+// M2 原生示例：枚举（tag 化为 i64）+ match 降级在 AArch64 与 x86-64 两个原生后端通用 | EN: M2 native example: enums (tagged as i64) + match lowering work across both native backends (AArch64 / x86-64)
+// 构建：li build examples/native_enum.li --target x86_64-unknown-linux-gnu -o build/native_enum.x86 | EN: build: li build examples/native_enum.li --target x86_64-unknown-linux-gnu -o build/native_enum.x86
 //       li build examples/native_enum.li --target aarch64-apple-darwin -o build/native_enum.native
-// 输出应与 `li run examples/native_enum.li` 逐字节一致。
+// 输出应与 `li run examples/native_enum.li` 逐字节一致。 | EN: output should be byte-identical to `li run examples/native_enum.li`.
 
 enum Op {
     Add,

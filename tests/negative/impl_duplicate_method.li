@@ -1,4 +1,4 @@
-// 负例：同一类型重复定义同名方法，必须报“重复定义”（M2 impl）
+// 负例：同一类型重复定义同名方法，必须报“重复定义”（M2 impl） | EN: Negative: duplicate method name on same type must report duplicate definition (M2 impl)
 struct Point {
     x: i64,
 }

@@ -1,13 +1,13 @@
 ---
-name: Bug 报告
-about: 报告编译器/运行时/标准库缺陷
+name: Bug report
+about: Report a compiler/runtime/standard-library defect
 labels: bug
 ---
-### 环境
-- 版本/提交：
-- 操作系统：
-### 复现
+### Environment
+- Version/commit:
+- OS:
+### Reproduction
 ```li
-// 最小复现
+// Minimal reproduction
 ```
-命令与期望/实际结果：
+Command and expected/actual result:

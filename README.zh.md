@@ -2,11 +2,11 @@
 
 **简体中文** | [English](README.md)
 
-**li** 是一门全链路自研的静态类型、编译型系统语言：不依赖 LLVM/MLIR，也不依赖任何第三方编译器库，自带词法/语法分析、类型与所有权检查、LIR 优化、AArch64 Mach-O 与 x86-64 ELF64 原生后端、自研汇编器/对象文件/链接器，以及用 li 自身编写的自举前端（`compiler/li-front`）。当前正在推进全原生重写：目标是把完整编译链切到原生二进制，并在原生后端接管后移除旧字节码/VM 路径。
+**li** 是一门全链路自研的静态类型、编译型系统语言：不依赖 LLVM/MLIR，也不依赖任何第三方编译器库，自带词法/语法分析、类型与所有权检查、LIR 优化、AArch64 Mach-O 与 x86-64 ELF64 原生后端、自研汇编器/对象文件/链接器，以及用 li 自身编写的自举前端（`compiler/li-front`）。编译器已实现纯原生化：`li build`、`li run`、`li test` 直接从 li 源码经 LIR 生成原生 ELF64/Mach-O 可执行文件。
 
 - 官网：<https://listudioorg.github.io/li/> · 官方文档：<https://listudioorg.github.io/li/zh/docs/>
 - 许可证：[MIT OR Apache-2.0](LICENSE)
-- 文档入口：[docs/](docs/) · 自举与恢复：[BOOTSTRAP.md](BOOTSTRAP.md)
+- 文档入口：[docs/](docs/) · 自举与恢复：[BOOTSTRAP.md](BOOTSTRAP.zh.md)（English: [BOOTSTRAP.md](BOOTSTRAP.md)）
 - 当前版本：`0.3.0-dev`（M3 自举施工段） · 路线图：[ROADMAP.md](ROADMAP.md)
 
 ## 5 分钟上手
@@ -62,7 +62,7 @@ li/
 ├── compiler/
 │   ├── bootstrap/           # Rust 种子编译器 stage0（crate li-seed，bin li）
 │   └── li-front/            # li 语言自举前端（lexer / parser / emitter / 包模式）
-├── runtime/                 # 字节码运行时说明与 VM/内建原语索引
+├── runtime/                 # 原生运行时说明与内建原语索引
 ├── stdlib/                  # 标准库/官方库（li 编写；libs -> stdlib 兼容链接）
 ├── targets/                 # 目标注册表（CPU/GPU/NPU/...）
 ├── tests/                   # 语言测试、端到端测试、负例
@@ -75,7 +75,7 @@ li/
 └── .github/                 # CI、Issue/PR 模板
 ```
 
-Workspace crate：`li-seed`（驱动/语义/后端/VM）、`li-ast`、`li-lexer`、`li-parser`、`li-astdump`、`li-tomlkit`。构建产物仍输出到 `compiler/bootstrap/target/release/li`（见 `.cargo/config.toml`），保证脚本路径稳定。
+Workspace crate：`li-seed`（驱动/语义/原生后端）、`li-ast`、`li-lexer`、`li-parser`、`li-astdump`、`li-tomlkit`。构建产物仍输出到 `compiler/bootstrap/target/release/li`（见 `.cargo/config.toml`），保证脚本路径稳定。
 
 ## 语言与后端能力
 
@@ -84,10 +84,10 @@ Workspace crate：`li-seed`（驱动/语义/后端/VM）、`li-ast`、`li-lexer`
 | 词法/语法、静态类型、移动语义与借用检查、`unsafe(id,reason,invariant)` 三档审计 | ✅ |
 | `struct`、数组、`enum`/`match`、`&mut` 局部独占借用、`impl` 方法与关联函数、`const` | ✅ |
 | LIR 优化器 v1（常量折叠、代数化简、跳转简化、DCE） | ✅ 默认 `-O1` |
-| 字节码 `.libc` + 栈式 VM | 遗留路径，待原生后端接管后删除 |
+| 纯原生编译链（`li build`/`run`/`test` → 原生 ELF64/Mach-O） | ✅ |
 | AArch64 汇编器 → Mach-O → 自研链接器（`aarch64-apple-darwin`，自研模拟器交叉验证） | ✅ |
 | x86-64 编码器 → ELF64 → 自研链接器（`x86_64-unknown-linux-gnu`，宿主机直接执行） | ✅ |
-| li 自举前端：词法/语法/字节码发射器、多模块包模式、f64/数组下标赋值/内建 `__str_ord` | 🚧 M3 施工中 |
+| li 自举前端：词法/语法/LASM 发射器；原生 x86-64 stage1 ELF 已通过词法差分样例 | 🚧 M3 施工中（stage2 所需原生 x86-64 发射器待实现） |
 | 其余目标（GPU/NPU/DSP/FPGA/移动/裸机等 78 个） | 已登记未实现（如实报错） |
 | 泛型/trait/闭包/带负载 enum 等 | ⏳ 见 ROADMAP |
 

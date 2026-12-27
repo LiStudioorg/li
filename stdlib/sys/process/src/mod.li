@@ -1,17 +1,17 @@
 // =====================================================================
-// li 官方库 · sys/process（进程库）
-// 职责：环境变量读取、进程退出、墙上时钟毫秒；所有系统调用均封装在显式 unsafe 块中，
-//       每个 unsafe 块必须写明 id / reason / invariant，供 `li audit` 生成编译期审计报告。
-// 安全边界：对外暴露的均为安全函数；不安全调用集中在三个受审计函数内部。
+// li 官方库 · sys/process（进程库） | EN: li official library · sys/process (process library)
+// 职责：环境变量读取、进程退出、墙上时钟毫秒；所有系统调用均封装在显式 unsafe 块中， | EN: Responsibility: environment variables, process exit, wall-clock milliseconds; syscalls are wrapped in explicit unsafe blocks,
+//       每个 unsafe 块必须写明 id / reason / invariant，供 `li audit` 生成编译期审计报告。 | EN: Every unsafe block must state id / reason / invariant for `li audit` compile-time reports.
+// 安全边界：对外暴露的均为安全函数；不安全调用集中在三个受审计函数内部。 | EN: Safety boundary: all public functions are safe; unsafe calls are centralized in three audited functions.
 // =====================================================================
 use core::base;
 
-/// 读取环境变量；不存在或非 UTF-8 时返回空串（安全内建，不移动参数）。
+/// 读取环境变量；不存在或非 UTF-8 时返回空串（安全内建，不移动参数）。 | EN: Read environment variable; empty string if unset or not UTF-8 (safe builtin, does not move argument).
 pub fn env(name: str) -> str {
     return __env(name);
 }
 
-/// 读取环境变量，不存在或为空串时返回 fallback。
+/// 读取环境变量，不存在或为空串时返回 fallback。 | EN: Read environment variable; returns fallback if unset or empty.
 pub fn env_or(name: str, fallback: str) -> str {
     let v: str = __env(name);
     if v.len() == 0 {
@@ -20,13 +20,13 @@ pub fn env_or(name: str, fallback: str) -> str {
     return v;
 }
 
-/// 环境变量是否存在且非空。
+/// 环境变量是否存在且非空。 | EN: Whether environment variable exists and is non-empty.
 pub fn env_exists(name: str) -> bool {
     let v: str = __env(name);
     return v.len() > 0;
 }
 
-/// 读取整数环境变量；未设置或解析失败时返回 fallback。
+/// 读取整数环境变量；未设置或解析失败时返回 fallback。 | EN: Read integer environment variable; returns fallback if unset or parse fails.
 pub fn env_i64(name: str, fallback: i64) -> i64 {
     let v: str = __env(name);
     if v.len() == 0 {
@@ -40,14 +40,14 @@ pub fn env_i64(name: str, fallback: i64) -> i64 {
     return n;
 }
 
-/// 以给定退出码立即结束当前 li 进程（低 8 位有效）。
+/// 以给定退出码立即结束当前 li 进程（低 8 位有效）。 | EN: Immediately exit the current li process with the given exit code (low 8 bits effective).
 pub fn exit(code: i64) {
     unsafe(id = "sys.process.exit", reason = "结束进程必须触发宿主退出系统调用，语言层无安全等价物", invariant = "调用后进程终止，不再返回执行用户代码") {
         __sys_exit(code);
     }
 }
 
-/// 自 Unix 纪元以来的毫秒数（墙上时钟）。
+/// 自 Unix 纪元以来的毫秒数（墙上时钟）。 | EN: Milliseconds since Unix epoch (wall clock).
 pub fn now_ms() -> i64 {
     let mut t: i64 = 0;
     unsafe(id = "sys.process.time_ms", reason = "读取宿主时钟需要系统调用", invariant = "返回值非负；调用不改变 li 层任何状态") {

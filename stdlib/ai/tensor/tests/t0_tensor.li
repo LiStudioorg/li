@@ -1,4 +1,4 @@
-// ai/tensor 单元测试：构造/归约/矩阵乘/转置/变形
+// ai/tensor 单元测试：构造/归约/矩阵乘/转置/变形 | EN: ai/tensor unit tests: construction/reduction/matrix multiplication/transpose/reshape
 
 use core::base;
 

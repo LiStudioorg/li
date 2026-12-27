@@ -1,4 +1,4 @@
-// 语言特性测试：数组、结构体、嵌套字段、方法接收者 &self/&结构体参数
+// 语言特性测试：数组、结构体、嵌套字段、方法接收者 &self/&结构体参数 | EN: Language feature test: arrays, structs, nested fields, method receivers &self/&struct params
 use core::base;
 
 struct Point {
@@ -43,7 +43,7 @@ fn t_struct_basics() {
     base::assert_eq_i64(l.from.y, -4, "嵌套字段读取");
     base::assert_eq_i64(l.to.x, 11, "嵌套字段读取 2");
     base::assert_eq_str(l.name.clone(), "对角线", "结构体字符串字段");
-    // 结构体借用传给函数
+    // 结构体借用传给函数 | EN: struct borrow passed to function
     base::assert_eq_i64(manhattan(&l.to), 16, "字段借用传递给函数");
     __test_end();
 }

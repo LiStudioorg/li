@@ -1,15 +1,15 @@
-//! AArch64 汇编器 + 原生代码生成（LIR → AArch64）+ Mach-O 64 位对象文件生成器。
+//! AArch64 汇编器 + 原生代码生成（LIR → AArch64）+ Mach-O 64 位对象文件生成器。 | EN: AArch64 assembler + native code generation (LIR -> AArch64) + Mach-O 64-bit object writer.
 //!
-//! 全部从零实现：指令编码查表、局部标签回填、字符串常量池（长度前缀描述符）、
-//! 重定位记录（ARM64_RELOC_BRANCH26 / PAGE21 / PAGEOFF12 / UNSIGNED）与 MH_OBJECT 写入。
+//! 全部从零实现：指令编码查表、局部标签回填、字符串常量池（长度前缀描述符）、 | EN: All implemented from scratch: instruction encoding tables, local label backpatching, string constant pool (length-prefixed descriptors),
+//! 重定位记录（ARM64_RELOC_BRANCH26 / PAGE21 / PAGEOFF12 / UNSIGNED）与 MH_OBJECT 写入。 | EN: Relocation records (ARM64_RELOC_BRANCH26 / PAGE21 / PAGEOFF12 / UNSIGNED) and MH_OBJECT emission.
 //!
-//! M1 原生后端覆盖子集：i64/bool 运算、比较、分支、循环、函数调用（≤8 参数）、递归、
-//! 字符串字面量打印（write 系统调用）、panic、exit。浮点/数组/结构体会给出明确诊断。
+//! M1 原生后端覆盖子集：i64/bool 运算、比较、分支、循环、函数调用（≤8 参数）、递归、 | EN: M1 native backend subset: i64/bool operations, comparisons, branches, loops, function calls (up to 8 args), recursion,
+//! 字符串字面量打印（write 系统调用）、panic、exit。浮点/数组/结构体会给出明确诊断。 | EN: String literal printing (write syscall), panic, exit. Clear diagnostics for floats/arrays/structs outside the subset.
 
 use crate::lir::*;
 use std::collections::{HashMap, HashSet};
 
-// ============================ 指令编码 ============================
+// ============================ 指令编码 ============================ | EN: instruction encoding
 
 pub const COND_EQ: u32 = 0;
 pub const COND_NE: u32 = 1;
@@ -64,11 +64,11 @@ pub fn mul_reg(rd: u32, rn: u32, rm: u32) -> u32 {
 pub fn sdiv_reg(rd: u32, rn: u32, rm: u32) -> u32 {
     0x9AC0_0C00 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31)
 }
-/// UDIV Xd, Xn, Xm（无符号除法）
+/// UDIV Xd, Xn, Xm（无符号除法） | EN: UDIV Xd, Xn, Xm (unsigned division)
 pub fn udiv_reg(rd: u32, rn: u32, rm: u32) -> u32 {
     0x9AC0_0800 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31)
 }
-/// STRB Wt, [Xn, #uoff]（字节存储，无符号偏移）
+/// STRB Wt, [Xn, #uoff]（字节存储，无符号偏移） | EN: STRB Wt, [Xn, #uoff] (byte store, unsigned offset)
 pub fn strb_uoff(rt: u32, rn: u32, off_bytes: u32) -> u32 {
     0x3900_0000 | ((off_bytes & 0xFFF) << 10) | ((rn & 31) << 5) | (rt & 31)
 }
@@ -87,7 +87,7 @@ pub fn lsrv(rd: u32, rn: u32, rm: u32) -> u32 {
 pub fn asrv(rd: u32, rn: u32, rm: u32) -> u32 {
     0x9AC0_2800 | ((rm & 31) << 16) | ((rn & 31) << 5) | (rd & 31)
 }
-/// CSET Xd, cond（cond 为真则 1，否则 0）
+/// CSET Xd, cond（cond 为真则 1，否则 0） | EN: CSET Xd, cond (1 if cond true, else 0)
 pub fn cset(rd: u32, cond: u32) -> u32 {
     let inv = cond ^ 1;
     0x9A9F_07E0 | (inv << 12) | (rd & 31)
@@ -107,7 +107,7 @@ pub fn nop() -> u32 {
 pub fn svc(imm16: u32) -> u32 {
     0xD400_0001 | ((imm16 & 0xFFFF) << 5)
 }
-/// LDR Xt, [Xn, #uoff]（无符号偏移，必须 8 字节对齐；Xn=31 表示 SP）
+/// LDR Xt, [Xn, #uoff]（无符号偏移，必须 8 字节对齐；Xn=31 表示 SP） | EN: LDR Xt, [Xn, #uoff] (unsigned offset, must be 8-byte aligned; Xn=31 means SP)
 pub fn ldr_uoff(rt: u32, rn: u32, off_bytes: u32) -> u32 {
     0xF940_0000 | (((off_bytes >> 3) & 0xFFF) << 10) | ((rn & 31) << 5) | (rt & 31)
 }
@@ -122,15 +122,15 @@ pub fn ldp_post(rt1: u32, rt2: u32, rn: u32, imm_signed: i32) -> u32 {
     let imm7 = ((imm_signed / 8) as u32) & 0x7F;
     0xA8C0_0000 | (imm7 << 15) | ((rt2 & 31) << 10) | ((rn & 31) << 5) | (rt1 & 31)
 }
-/// ADRP 占位（低 21 位由重定位回填）
+/// ADRP 占位（低 21 位由重定位回填） | EN: ADRP placeholder (low 21 bits filled by relocation)
 pub fn adrp_placeholder(rd: u32) -> u32 {
     0x9000_0000 | (rd & 31)
 }
-/// ADD Xd, Xn, #imm12（PAGEOFF12 重定位回填 imm12）
+/// ADD Xd, Xn, #imm12（PAGEOFF12 重定位回填 imm12） | EN: ADD Xd, Xn, #imm12 (PAGEOFF12 relocation patches imm12)
 pub fn add_lo12_placeholder(rd: u32, rn: u32) -> u32 {
     0x9100_0000 | ((rn & 31) << 5) | (rd & 31)
 }
-/// B 占位（imm26 由重定位/回填写入）
+/// B 占位（imm26 由重定位/回填写入） | EN: B placeholder (imm26 filled by relocation/backpatch)
 pub fn b_placeholder() -> u32 {
     0x1400_0000
 }
@@ -141,7 +141,7 @@ pub fn bcond_placeholder(cond: u32) -> u32 {
     0x5400_0000 | (cond & 31)
 }
 
-// ============================ 重定位与符号 ============================
+// ============================ 重定位与符号 ============================ | EN: relocations and symbols
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RelocKind {
@@ -154,11 +154,11 @@ pub enum RelocKind {
 #[derive(Clone, Debug)]
 pub struct ObjectReloc {
     pub section: u8, // 1=__text, 2=__const
-    pub offset: u32, // 段内字节偏移
+    pub offset: u32, // 段内字节偏移 | EN: Byte offset within the segment
     pub symbol: String,
     pub kind: RelocKind,
     pub pcrel: bool,
-    pub length: u8, // 2 表示 4 字节指令，3 表示 8 字节
+    pub length: u8, // 2 表示 4 字节指令，3 表示 8 字节 | EN: 2 means a 4-byte instruction, 3 means 8 bytes
 }
 
 #[derive(Clone, Debug)]
@@ -174,7 +174,7 @@ pub struct Assembler {
     pub symbols: Vec<SymDef>,
     sym_set: HashSet<String>,
     pub relocs: Vec<ObjectReloc>,
-    labels: HashMap<u32, usize>, // 汇编局部标签 → 指令下标
+    labels: HashMap<u32, usize>, // 汇编局部标签 → 指令下标 | EN: Assembler local label -> instruction index
     patches: Vec<(usize, u32, bool)>,
     next_label: u32,
     str_counter: u32,
@@ -208,7 +208,7 @@ impl Assembler {
         self.asm_log.push(format!("L{}:", id));
     }
 
-    /// 发射一条指令并记录到汇编清单
+    /// 发射一条指令并记录到汇编清单 | EN: Emit one instruction and record it in the assembly listing
     pub fn emit(&mut self, insn: u32, note: &str) {
         self.text.push(insn);
         self.asm_log.push(format!("  {:08X}  // {}", insn, note));
@@ -232,7 +232,7 @@ impl Assembler {
         self.asm_log.push(format!("  B.cond({}) L{}", cond, id));
     }
 
-    // 常用指令发射封装
+    // 常用指令发射封装 | EN: Common instruction emission helpers
     pub fn movz(&mut self, rd: u32, imm16: u32, shift: u32) {
         self.emit(movz(rd, imm16, shift), &format!("movz x{}, #{}, lsl {}", rd, imm16, shift));
     }
@@ -324,13 +324,13 @@ impl Assembler {
         Ok(())
     }
 
-    /// 定义当前函数入口符号
+    /// 定义当前函数入口符号 | EN: Define the current function's entry symbol
     pub fn define_func(&mut self, name: &str) -> Result<(), String> {
         let off = (self.text.len() * 4) as u32;
         self.define_symbol(name, 1, off)
     }
 
-    /// 发出 `bl symbol`，记录 BRANCH26 外部重定位
+    /// 发出 `bl symbol`，记录 BRANCH26 外部重定位 | EN: Emit `bl symbol` and record a BRANCH26 external relocation
     pub fn bl_symbol(&mut self, sym: &str) {
         let insn_idx = self.text.len();
         self.text.push(bl_placeholder());
@@ -345,7 +345,7 @@ impl Assembler {
         });
     }
 
-    /// 发出 `adrp xd, symbol`（PAGE21 重定位）
+    /// 发出 `adrp xd, symbol`（PAGE21 重定位） | EN: Emit `adrp xd, symbol` (PAGE21 relocation)
     pub fn adrp_symbol(&mut self, rd: u32, sym: &str) {
         let insn_idx = self.text.len();
         self.text.push(adrp_placeholder(rd));
@@ -360,7 +360,7 @@ impl Assembler {
         });
     }
 
-    /// 发出 `add xd, xn, #:lo12:symbol`（PAGEOFF12 重定位）
+    /// 发出 `add xd, xn, #:lo12:symbol`（PAGEOFF12 重定位） | EN: Emit `add xd, xn, #:lo12:symbol` (PAGEOFF12 relocation)
     pub fn add_lo12_symbol(&mut self, rd: u32, rn: u32, sym: &str) {
         let insn_idx = self.text.len();
         self.text.push(add_lo12_placeholder(rd, rn));
@@ -375,7 +375,7 @@ impl Assembler {
         });
     }
 
-    /// 把字符串常量加入 __const：描述符 { len: u64, ptr: u64 } + 字节数据。返回描述符符号名。
+    /// 把字符串常量加入 __const：描述符 { len: u64, ptr: u64 } + 字节数据。返回描述符符号名。 | EN: Add a string constant to __const: descriptor { len: u64, ptr: u64 } + byte data. Returns descriptor symbol name.
     pub fn add_string(&mut self, s: &str) -> String {
         let n = self.str_counter;
         self.str_counter += 1;
@@ -405,14 +405,14 @@ impl Assembler {
         desc_sym
     }
 
-    /// 回填局部标签并输出对象文件字节
+    /// 回填局部标签并输出对象文件字节 | EN: Backpatch local labels and emit object file bytes
     pub fn finish_object(mut self) -> Result<Vec<u8>, String> {
         for (idx, label, is_cond) in self.patches.clone() {
             let target = *self
                 .labels
                 .get(&label)
                 .ok_or_else(|| format!("汇编错误：引用了未绑定标签 L{}", label))?;
-            let delta = target as i64 - idx as i64; // 以指令为单位
+            let delta = target as i64 - idx as i64; // 以指令为单位 | EN: in instruction units
             if is_cond {
                 if delta < -(1 << 18) || delta >= (1 << 18) {
                     return Err("汇编错误：条件分支超出 ±1MiB 范围".into());
@@ -431,7 +431,7 @@ impl Assembler {
     }
 }
 
-// ============================ Mach-O 对象文件写入 ============================
+// ============================ Mach-O 对象文件写入 ============================ | EN: Mach-O object file emission
 
 fn w32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
@@ -454,7 +454,7 @@ pub fn align8(n: usize) -> usize {
     (n + 7) & !7
 }
 
-/// 生成 MH_OBJECT（ARM64）对象文件
+/// 生成 MH_OBJECT（ARM64）对象文件 | EN: Generate an MH_OBJECT (ARM64) object file
 pub fn write_macho_object(
     text: &[u32],
     const_data: &[u8],
@@ -665,12 +665,12 @@ pub fn write_macho_object(
     Ok(out)
 }
 
-// ============================ 原生代码生成 ============================
+// ============================ 原生代码生成 ============================ | EN: native code generation
 
-/// 把语义检查后的程序编译为 AArch64 汇编文本与 Mach-O 对象文件。
-/// 返回 (汇编清单文本, 对象文件字节)。
+/// 把语义检查后的程序编译为 AArch64 汇编文本与 Mach-O 对象文件。 | EN: Compile a semantically checked program to AArch64 assembly text and a Mach-O object file.
+/// 返回 (汇编清单文本, 对象文件字节)。 | EN: Return (assembly listing text, object file bytes).
 pub fn compile_program(prog: &CheckedProgram) -> Result<(String, Vec<u8>), String> {
-    // 统一能力表前置检查（M2 §8.1.5）：不支持的能力由 object::unsupported_for 统一给出中文诊断
+    // 统一能力表前置检查（M2 §8.1.5）：不支持的能力由 object::unsupported_for 统一给出中文诊断 | EN: Unified capability pre-check (M2 §8.1.5): unsupported capabilities receive a unified Chinese diagnostic from object::unsupported_for
     let unsupported = crate::object::unsupported_for(prog, "aarch64-apple-darwin");
     if !unsupported.is_empty() {
         let detail = unsupported.join("；");
@@ -682,13 +682,13 @@ pub fn compile_program(prog: &CheckedProgram) -> Result<(String, Vec<u8>), Strin
         .ok_or_else(|| "原生后端需要入口函数 main".to_string())?;
     let mut a = Assembler::new();
 
-    // 入口桩：调用 main，然后以返回值为退出码执行 exit 系统调用（macOS arm64：x16=1, svc #0x80）
+    // 入口桩：调用 main，然后以返回值为退出码执行 exit 系统调用（macOS arm64：x16=1, svc #0x80） | EN: Entry stub: call main, then exit syscall with return value (macOS arm64: x16=1, svc #0x80)
     a.define_symbol("__li_entry", 1, 0)?;
     a.bl_symbol(&entry);
     a.movz(16, 1, 0);
     a.emit(svc(0x80), "svc #0x80 // exit(x0)");
 
-    // 运行时辅助函数：有符号 64 位整数转十进制并写入 stdout（供 __print_i64/__println_i64 使用）
+    // 运行时辅助函数：有符号 64 位整数转十进制并写入 stdout（供 __print_i64/__println_i64 使用） | EN: Runtime helper: format signed 64-bit integer as decimal and write to stdout (for __print_i64/__println_i64)
     emit_print_i64_helper(&mut a)?;
 
     for f in &prog.funcs {
@@ -716,24 +716,24 @@ impl Assembler {
     }
 }
 
-/// 发射 `__li_rt_print_i64`：
-/// 输入 x0 = 有符号 64 位整数；用无符号除法逐位取余写入栈上缓冲区，再 write(1, buf, len)。
-/// 不调用其它函数，仅破坏调用者保存寄存器 x0/x1/x2/x9..x16。
+/// 发射 `__li_rt_print_i64`： | EN: Emit `__li_rt_print_i64`:
+/// 输入 x0 = 有符号 64 位整数；用无符号除法逐位取余写入栈上缓冲区，再 write(1, buf, len)。 | EN: Input x0 = signed 64-bit integer; extract digits with unsigned division into a stack buffer, then write(1, buf, len).
+/// 不调用其它函数，仅破坏调用者保存寄存器 x0/x1/x2/x9..x16。 | EN: Calls no other functions; only clobbers caller-saved registers x0/x1/x2/x9..x16.
 fn emit_print_i64_helper(a: &mut Assembler) -> Result<(), String> {
     a.define_func("__li_rt_print_i64")?;
     a.emit(stp_pre(29, 30, 31, -16), "stp x29, x30, [sp, #-16]!");
     a.emit(add_imm(29, 31, 0), "mov x29, sp");
     a.emit(sub_imm(31, 31, 48), "sub sp, sp, #48 // 数字缓冲区 32 字节");
-    a.mov_reg(9, 0); // x9 = 原值
-    a.movz(10, 0, 0); // x10 = 负号标志
+    a.mov_reg(9, 0); // x9 = 原值 | EN: x9 = original value
+    a.movz(10, 0, 0); // x10 = 负号标志 | EN: x10 = negative-sign flag
     a.cmp_imm(9, 0);
     let l_nonneg = a.new_label();
-    a.bcond_label(COND_GE, l_nonneg); // 非负跳过取反
+    a.bcond_label(COND_GE, l_nonneg); // 非负跳过取反 | EN: Skip negation when non-negative
     a.movz(10, 1, 0);
     a.emit(neg_reg(9, 9), "neg x9, x9");
     a.bind_label(l_nonneg);
     a.emit(add_imm(11, 31, 32), "add x11, sp, #32 // 写指针（从尾部向前）");
-    a.movz(12, 10, 0); // 除数 10
+    a.movz(12, 10, 0); // 除数 10 | EN: Divisor 10
     let l_loop = a.new_label();
     a.bind_label(l_loop);
     a.emit(udiv_reg(13, 9, 12), "udiv x13, x9, x12");
@@ -777,7 +777,7 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
         return Err(fail("超过 8 个参数的函数调用"));
     }
     a.define_func(&f.sym)?;
-    // 序言：stp x29, x30, [sp, #-16]! ; mov x29, sp ; sub sp, sp, #frame
+    // 序言：stp x29, x30, [sp, #-16]! ; mov x29, sp ; sub sp, sp, #frame | EN: Prologue: stp x29, x30, [sp, #-16]! ; mov x29, sp ; sub sp, sp, #frame
     a.emit(stp_pre(29, 30, 31, -16), "stp x29, x30, [sp, #-16]!");
     a.emit(add_imm(29, 31, 0), "mov x29, sp");
     let frame = ((f.vreg_count as usize * 8 + 15) / 16 * 16) as u32;
@@ -913,7 +913,7 @@ fn compile_function(a: &mut Assembler, f: &LirFunc) -> Result<(), String> {
                             return Err(fail("内建原语参数个数"));
                         }
                         let off = slot_off(args[0])?;
-                        // M2：panic 消息写入 stderr（fd=2）并补换行，与 VM / x86-64 后端语义一致
+                        // M2：panic 消息写入 stderr（fd=2）并补换行，与 x86-64 原生后端语义一致 | EN: M2: panic messages go to stderr (fd=2) with a newline, matching x86-64 native backend semantics
                         let fd: u32 = if name == "__panic" { 2 } else { 1 };
                         a.ldr(1, 31, off);
                         a.ldr(2, 1, 0);

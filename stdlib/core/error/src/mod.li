@@ -1,65 +1,65 @@
 // =====================================================================
-// li 官方库 · core/error（错误库）
-// 职责：提供跨库统一的错误值 `Error` 及其构造/查询/格式化函数。
-// 说明：M1 无枚举与泛型，用“错误码 + 消息”结构体承载结果类错误。
-// 本库为安全库（零 unsafe 块）。
+// li 官方库 · core/error（错误库） | EN: li official library · core/error (error library)
+// 职责：提供跨库统一的错误值 `Error` 及其构造/查询/格式化函数。 | EN: Responsibility: cross-library unified error value `Error` with construct/query/format functions.
+// 说明：M1 无枚举与泛型，用“错误码 + 消息”结构体承载结果类错误。 | EN: Note: M1 has no enums/generics; result-like errors use an error-code + message struct.
+// 本库为安全库（零 unsafe 块）。 | EN: This library is safe (zero unsafe blocks).
 // =====================================================================
 use core::base;
 
-/// 统一错误类型：`code == 0` 表示成功，非 0 为错误码；`message` 为人类可读描述。
+/// 统一错误类型：`code == 0` 表示成功，非 0 为错误码；`message` 为人类可读描述。 | EN: Unified error type: `code == 0` means success, non-zero is an error code; `message` is human-readable.
 pub struct Error {
     code: i64,
     message: str,
 }
 
-/// 成功（code = 0，消息为空串）。
+/// 成功（code = 0，消息为空串）。 | EN: Success (code = 0, empty message).
 pub fn ok() -> Error {
     return Error { code: 0, message: "" };
 }
 
-/// 以错误码与消息构造错误。
+/// 以错误码与消息构造错误。 | EN: Construct an error from code and message.
 pub fn err(code: i64, message: str) -> Error {
     return Error { code: code, message: message };
 }
 
-/// 是否为成功。
+/// 是否为成功。 | EN: Whether succeeded.
 pub fn is_ok(e: &Error) -> bool {
     return e.code == 0;
 }
 
-/// 是否为失败。
+/// 是否为失败。 | EN: Whether failed.
 pub fn is_err(e: &Error) -> bool {
     return e.code != 0;
 }
 
-/// 读取错误码（i64 可直接复制）。
+/// 读取错误码（i64 可直接复制）。 | EN: Read error code (i64 is Copy).
 pub fn code(e: &Error) -> i64 {
     return e.code;
 }
 
-/// 读取错误消息的独立副本。
+/// 读取错误消息的独立副本。 | EN: Read an independent copy of the error message.
 pub fn message(e: &Error) -> str {
     return e.message.clone();
 }
 
-/// 格式化为 `[code] message`。
+/// 格式化为 `[code] message`。 | EN: Format as `[code] message`.
 pub fn to_string(e: &Error) -> str {
     return "[" + __str_from_i64(e.code) + "] " + e.message.clone();
 }
 
-/// 带上下文的包装：在消息前加 `context: `，错误码保持不变。
+/// 带上下文的包装：在消息前加 `context: `，错误码保持不变。 | EN: Context wrapper: prefix message with `context: `, preserving error code.
 pub fn wrap(e: &Error, context: str) -> Error {
     return Error { code: e.code, message: context + ": " + e.message.clone() };
 }
 
-/// 断言错误对象为成功，否则以格式化消息 panic。
+/// 断言错误对象为成功，否则以格式化消息 panic。 | EN: Assert error object is success; otherwise panic with formatted message.
 pub fn expect_ok(e: &Error, what: str) {
     if e.code != 0 {
         __panic(what + " 失败：" + to_string(e));
     }
 }
 
-/// 把错误码映射为简短类别名（教学演示用）。
+/// 把错误码映射为简短类别名（教学演示用）。 | EN: Map error code to a short category name (for teaching demos).
 pub fn kind_name(code: i64) -> str {
     if code == 0 {
         return "ok";
@@ -76,7 +76,7 @@ pub fn kind_name(code: i64) -> str {
     return "application";
 }
 
-/// 仅用于让 base 依赖在 lib 模式下被实际检查（避免未使用依赖）。
+/// 仅用于让 base 依赖在 lib 模式下被实际检查（避免未使用依赖）。 | EN: Only used to ensure the base dependency is actually checked in lib mode (avoid unused dependency).
 pub fn non_zero_or(v: i64) -> i64 {
     return base::max_i64(v, 1);
 }

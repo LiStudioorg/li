@@ -1,4 +1,4 @@
-// 中文标识符
+// 中文标识符 | EN: Chinese identifier
 fn 计算(数: i64) -> i64 {
     let 结果: i64 = 数 + 1;
     return 结果;

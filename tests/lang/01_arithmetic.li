@@ -1,4 +1,4 @@
-// 语言特性测试：算术、位运算、移位、逻辑、比较、浮点与类型转换
+// 语言特性测试：算术、位运算、移位、逻辑、比较、浮点与类型转换 | EN: Language feature test: arithmetic, bitwise, shifts, logic, comparison, floats, and casts
 use core::base;
 
 #[test]
@@ -30,7 +30,7 @@ fn t_bits_and_logic() {
     base::assert_true(3 < 4 && 4 <= 4 && 5 > 4 && 4 >= 4, "比较链");
     base::assert_true(3 != 4, "不等");
     base::assert_true(!(3 == 4), "相等取反");
-    // 短路求值：右侧不应被求值（除零会 panic）
+    // 短路求值：右侧不应被求值（除零会 panic） | EN: short-circuit evaluation: right-hand side must not evaluate (division by zero would panic)
     base::assert_true(!(false && true), "短路与结果为假");
     base::assert_true(true || false, "短路或结果为真");
     __test_end();

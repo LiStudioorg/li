@@ -1,4 +1,4 @@
-// 端到端：本机 TCP 回显（需先由 scripts/tcp_echo_server.py 监听并导出 LI_TEST_TCP_PORT）
+// 端到端：本机 TCP 回显（需先由 scripts/tcp_echo_server.py 监听并导出 LI_TEST_TCP_PORT） | EN: End-to-end: local TCP echo (requires scripts/tcp_echo_server.py listening and LI_TEST_TCP_PORT exported)
 use net::tcp;
 use sys::process;
 use io::console;

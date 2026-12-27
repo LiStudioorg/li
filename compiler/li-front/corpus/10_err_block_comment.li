@@ -1,2 +1,2 @@
-// 词法负例：块注释未闭合（含嵌套计数）
-/* 外层 /* 内层 */ 仍未闭合
+// 词法负例：块注释未闭合（含嵌套计数） | EN: lex negative: unclosed block comment (including nesting count)
+/* 外层 /* 内层 | EN: inner */ | EN: outer */ 仍未闭合

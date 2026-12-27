@@ -1,4 +1,4 @@
-// 端到端：panic 语义（退出码 101，stderr 带 panic 信息）
+// 端到端：panic 语义（退出码 101，stderr 带 panic 信息） | EN: End-to-end: panic semantics (exit code 101, stderr contains panic info)
 fn main() {
     __println("panic 前输出");
     __panic("e2e 预期陷阱");

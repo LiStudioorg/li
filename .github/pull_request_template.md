@@ -1,11 +1,11 @@
-## 变更说明
-- 做了什么，为什么？
+## Description
+- What changed and why?
 
-## 验证
-- [ ] `cargo build --release --manifest-path compiler/bootstrap/Cargo.toml` 通过
-- [ ] `bash scripts/run_all_tests.sh` 全绿
-- [ ] 涉及自举前端时 `python3 scripts/selfhost_check.py` 通过
-- [ ] 同步更新文档/notes/todo/计数
+## Verification
+- [ ] `cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml` passes
+- [ ] `bash scripts/run_all_tests.sh` is green
+- [ ] `python3 scripts/selfhost_check.py` passes when touching the self-hosted front end
+- [ ] Docs/notes/todo/counts updated (bilingual docs and comments)
 
-## 风险与兼容性
-- 是否影响自举链/目标兼容矩阵？
+## Risk and Compatibility
+- Does it affect the bootstrap chain or target compatibility matrix?

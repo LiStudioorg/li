@@ -1,9 +1,9 @@
-// M2 原生示例：在 x86-64 原生后端验证 M2 语言增量
-//   - 十六进制 0x / 二进制 0b 字面量与下划线分隔
-//   - for i in a..b 区间循环（左闭右开，支持 break/continue）
-//   - 解引用表达式 *（读取标量借用）
-// 用 `li build examples/native_ctrl.li --target x86_64-unknown-linux-gnu -o build/native_ctrl`
-// 构建后可直接在本机运行；与 `li run examples/native_ctrl.li` 输出逐字节一致。
+// M2 原生示例：在 x86-64 原生后端验证 M2 语言增量 | EN: M2 native example: verify M2 language increments on the x86-64 native backend
+//   - 十六进制 0x / 二进制 0b 字面量与下划线分隔 | EN: - hexadecimal 0x / binary 0b literals with underscore separators
+//   - for i in a..b 区间循环（左闭右开，支持 break/continue） | EN: - for i in a..b range loop (half-open, supports break/continue)
+//   - 解引用表达式 *（读取标量借用） | EN: - dereference expression * (read scalar borrow)
+// 用 `li build examples/native_ctrl.li --target x86_64-unknown-linux-gnu -o build/native_ctrl` | EN: use `li build examples/native_ctrl.li --target x86_64-unknown-linux-gnu -o build/native_ctrl`
+// 构建后可直接在本机运行；与 `li run examples/native_ctrl.li` 输出逐字节一致。 | EN: built artifact runs directly on this host; byte-identical output to `li run examples/native_ctrl.li`.
 
 fn sum_range(lo: i64, hi: i64) -> i64 {
     let mut s: i64 = 0;

@@ -1,0 +1,46 @@
+name: Mirror to Codeberg
+
+on:
+  schedule:
+    # 每天北京时间 00:00（UTC 16:00）自动同步
+    # Daily at 00:00 Beijing time (16:00 UTC).
+    - cron: '0 16 * * *'
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Mirror GitHub repo to Codeberg
+        env:
+          MIRROR_SSH: ${{ secrets.MIRROR_SSH }}
+          SOURCE_URL: https://github.com/LiStudioorg/li.git
+          TARGET_URL: ssh://git@codeberg.org/LiStudioorg/li.git
+        run: |
+          set -euo pipefail
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$MIRROR_SSH" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          ssh-keyscan -t ed25519 codeberg.org >> ~/.ssh/known_hosts 2>/dev/null
+
+          git clone --mirror "$SOURCE_URL" repo.git
+          cd repo.git
+
+          git remote set-url origin "$TARGET_URL"
+          git push --mirror origin
+
+          echo "::group::Verification"
+          git for-each-ref --format='%(refname) %(objectname)' | sort > /tmp/local.refs
+          git ls-remote origin | awk '{print $2" "$1}' | grep -v '^HEAD' | sort > /tmp/remote.refs
+          if diff -q /tmp/local.refs /tmp/remote.refs >/dev/null; then
+            echo "✅ Remote refs match local mirror exactly."
+          else
+            diff /tmp/local.refs /tmp/remote.refs || true
+          fi
+          echo "::endgroup::"

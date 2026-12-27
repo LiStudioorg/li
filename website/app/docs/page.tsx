@@ -4,7 +4,7 @@ import DocsPage from "../../components/docs-page";
 export const metadata: Metadata = {
   title: "Documentation",
   description:
-    "Install li, learn the language, inspect the compiler pipeline and follow the full-native rewrite.",
+    "Install li, learn the language, inspect the compiler pipeline and follow the pure-native toolchain.",
   alternates: {
     languages: {
       en: "/docs/",

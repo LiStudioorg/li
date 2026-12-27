@@ -1,80 +1,64 @@
 // =====================================================================
-// li 官方库 · build/link（构建与链接元数据库）
-// 职责：暴露施工段号、目标名、编译器版本、LIBC 镜像格式参数，以及产物命名规则。
-// 说明：全部为安全内建 __stage/__target 与纯函数，零 unsafe。
+// li 官方库 · build/link（构建与链接元数据库） | EN: li official library · build/link (build and link metadata library)
+// 职责：暴露施工段号、目标名、编译器版本，以及原生产物命名规则。 | EN: Responsibility: expose milestone number, target name, compiler version, and native artifact naming rules.
+// 说明：全部为安全内建 __stage/__target 与纯函数，零 unsafe。 | EN: Note: all are safe built-ins __stage/__target and pure functions, zero unsafe.
 // =====================================================================
 use core::base;
 
-/// 当前施工段号（M1 = 1）。
+/// 当前施工段号（M1 = 1）。 | EN: Current milestone number (M1 = 1).
 pub fn stage() -> i64 {
     return __stage();
 }
 
-/// 当前镜像记录的目标名（字节码镜像为 "bytecode"）。
+/// 当前编译目标名（例如 "x86_64-unknown-linux-gnu"）。 | EN: Current compile target name (e.g. "x86_64-unknown-linux-gnu").
 pub fn target_name() -> str {
     return __target();
 }
 
-/// 种子编译器版本串。
+/// 种子编译器版本串。 | EN: Seed compiler version string.
 pub fn compiler_version() -> str {
     return "0.1.0-M1-seed";
 }
 
-/// LIBC 字节码镜像魔数。
-pub fn libc_magic() -> str {
-    return "LIBC";
-}
-
-/// LIBC 字节码镜像格式版本。
-pub fn libc_format_version() -> i64 {
-    return 1;
-}
-
-/// LIBC 镜像头部字节数（魔数 4 + 版本/标志 4 + 分区数 4 + 入口 4 + 保留 4 + 总大小 4 + 保留 4 + 整体 CRC32 4）。
-pub fn image_header_bytes() -> i64 {
-    return 32;
-}
-
-/// LIBC 分区表项字节数（kind/offset/size/crc32 各 u32）。
-pub fn section_entry_bytes() -> i64 {
-    return 16;
-}
-
-/// 按目标名规划目标文件后缀（M1 后端能力如实反映）。
+/// 按目标名规划目标文件后缀（原生目标均为 `.o`）。 | EN: Plan object file suffix by target name (native targets use `.o`).
 pub fn object_suffix(target: str) -> str {
     let is_apple: bool = target.clone() == "aarch64-apple-darwin";
     if is_apple {
         return ".o";
     }
-    if target == "bytecode" {
-        return ".libc";
+    if target == "x86_64-unknown-linux-gnu" {
+        return ".o";
     }
     return ".out";
 }
 
-/// 按目标名规划默认可执行产物文件名。
+/// 按目标名规划默认可执行产物文件名。 | EN: Plan default executable artifact filename by target name.
 pub fn exe_name(program: str, target: str) -> str {
     let is_apple: bool = target.clone() == "aarch64-apple-darwin";
-    let suffix: str = if is_apple { "" } else { ".libc" };
-    return program + suffix;
+    let native: bool = is_apple || target == "x86_64-unknown-linux-gnu";
+    return program + if native { "" } else { ".out" };
 }
 
-/// 生成一行构建描述：`<program> @ <target> / stage <n> / <version>`。
+/// 生成一行构建描述：`<program> @ <target> / stage <n> / <version>`。 | EN: Generate one-line build description: `<program> @ <target> / stage <n> / <version>`.
 pub fn describe_build(program: str) -> str {
     return program + " @ " + __target() + " / stage " + __str_from_i64(__stage()) + " / " + compiler_version();
 }
 
-/// 返回编译器全流程的一句话说明（用于 --help / 文档自检）。
+/// 返回编译器全流程的一句话说明（用于 --help / 文档自检）。 | EN: Return a one-line summary of the full compiler pipeline (for --help / docs self-check).
 pub fn pipeline_summary() -> str {
-    return "词法→语法→语义/所有权→LIR→字节码→链接→VM；或 汇编→对象→链接→原生 Mach-O";
+    return "词法→语法→语义/所有权→LIR→原生代码生成→对象→链接→原生 ELF/Mach-O";
 }
 
-/// 该目标当前是否具备原生后端（仅 aarch64-apple-darwin 在 M1 实现）。
+/// 该目标当前是否具备原生后端。 | EN: Whether this target currently has a native backend.
 pub fn has_native_backend(target: str) -> bool {
-    return target == "aarch64-apple-darwin";
+    let is_apple: bool = target.clone() == "aarch64-apple-darwin";
+    if is_apple {
+        return true;
+    }
+    return target == "x86_64-unknown-linux-gnu";
 }
 
-/// 让 base 依赖被实际使用。
+/// 让 base 依赖被实际使用。 | EN: Ensure the base dependency is actually used.
 pub fn link_self_check() -> bool {
     return base::min_i64(1, 2) == 1;
 }

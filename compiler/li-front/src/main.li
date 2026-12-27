@@ -1,9 +1,9 @@
 // =====================================================================
-// li 自举前端 · CLI 入口（M3.1 词法器 / M3.2 语法分析器）
-// 用法：LI_FRONT_INPUT=<源文件.li> [LI_FRONT_CMD=ast] li run compiler/li-front/src/main.li --policy allow
-// 输出（默认 tokens）：stdout 逐行 `行:列\t种类\t载荷`（与种子 `li tokens <文件>` 逐字节一致）；
-// 输出（LI_FRONT_CMD=ast）：规范 AST 转储（与种子 `li ast <文件>` 逐字节一致）；
-//       词法/语法错误时输出 `词法错误`/`语法错误 行:列: 信息` 并以退出码 1 结束。
+// li 自举前端 · CLI 入口（M3.1 词法器 / M3.2 语法分析器） | EN: li self-hosted front-end · CLI entry (M3.1 lexer / M3.2 parser)
+// 用法：LI_FRONT_INPUT=<源文件.li> [LI_FRONT_CMD=ast] li run compiler/li-front/src/main.li --policy allow | EN: usage: LI_FRONT_INPUT=<source.li> [LI_FRONT_CMD=ast] li run compiler/li-front/src/main.li --policy allow
+// 输出（默认 tokens）：stdout 逐行 `行:列\t种类\t载荷`（与种子 `li tokens <文件>` 逐字节一致）； | EN: output (default tokens): stdout one `line:col\tkind\tpayload` per line (byte-identical to seed `li tokens <file>`);
+// 输出（LI_FRONT_CMD=ast）：规范 AST 转储（与种子 `li ast <文件>` 逐字节一致）； | EN: output (LI_FRONT_CMD=ast): canonical AST dump (byte-identical to seed `li ast <file>`);
+//       词法/语法错误时输出 `词法错误`/`语法错误 行:列: 信息` 并以退出码 1 结束。 | EN: on lex/parse errors print `词法错误`/`语法错误 line:col: message` and exit with code 1.
 // =====================================================================
 use sys::fs;
 use sys::process;
@@ -12,9 +12,9 @@ mod parser;
 mod emit;
 
 // ---------------------------------------------------------------------
-// M3.3d/M3.4b 包模式：读取 li.toml 依赖与 src 子模块，逐个解析后拼成
-// 多模块 AST 束（Modules 根 + Module 标记 + 原样顶层条目），交给发射器。
-// 输入：LI_FRONT_PKG=<包目录>（如 compiler/li-front），LI_ROOT=<工程根>（默认 .）
+// M3.3d/M3.4b 包模式：读取 li.toml 依赖与 src 子模块，逐个解析后拼成 | EN: M3.3d/M3.4b package mode: read li.toml dependencies and src submodules, parse each and assemble
+// 多模块 AST 束（Modules 根 + Module 标记 + 原样顶层条目），交给发射器。 | EN: multi-module AST bundle (Modules root + Module markers + top-level entries), passed to emitter.
+// 输入：LI_FRONT_PKG=<包目录>（如 compiler/li-front），LI_ROOT=<工程根>（默认 .） | EN: input: LI_FRONT_PKG=<package dir> (e.g. compiler/li-front), LI_ROOT=<project root> (default .)
 // ---------------------------------------------------------------------
 fn m_trim(s: str) -> str {
     let n: i64 = s.len();
@@ -68,8 +68,8 @@ fn m_unquote(s: str) -> str {
     return t;
 }
 
-/// 解析 li.toml 的 [deps] 段，返回依赖 `分类/库名` 列表。
-/// 支持两种写法：`core = ["base"]`（自举前端）与 `"core/base" = {}`（官方库）。
+/// 解析 li.toml 的 [deps] 段，返回依赖 `分类/库名` 列表。 | EN: parse [deps] of li.toml, returning dependency `category/library` list.
+/// 支持两种写法：`core = ["base"]`（自举前端）与 `"core/base" = {}`（官方库）。 | EN: supports two syntaxes: `core = ["base"]` (self-hosted front-end) and `"core/base" = {}` (official libs).
 fn m_parse_deps(toml: str) -> [str] {
     let mut out: [str] = [""];
     out.pop();
@@ -101,7 +101,7 @@ fn m_parse_deps(toml: str) -> [str] {
                 if m_find_sub(key.clone(), "/", 0) >= 0 {
                     out.push(key.clone());
                 } else if val.len() > 0 && __str_slice(val.clone(), 0, 1) == "[" {
-                    // 取 [ ... ] 内全部带引号条目
+                    // 取 [ ... ] 内全部带引号条目 | EN: take all quoted entries inside [ ... ]
                     let vn: i64 = val.len();
                     let mut p: i64 = 0;
                     while p < vn {
@@ -169,7 +169,7 @@ fn m_strip_program(ast: str) -> str {
     return "";
 }
 
-/// 从主模块 AST 中收集 `Mod name=<名字>` 的子模块名（按声明顺序）
+/// 从主模块 AST 中收集 `Mod name=<名字>` 的子模块名（按声明顺序） | EN: collect submodule names from main module AST `Mod name=<name>` (in declaration order)
 fn m_collect_mods(ast: str) -> [str] {
     let mut out: [str] = [""];
     out.pop();
@@ -190,7 +190,7 @@ fn m_collect_mods(ast: str) -> [str] {
     return out;
 }
 
-/// 构建多模块 AST 束。依赖先于或后于主模块均可，函数可达性按调用闭包筛选。
+/// 构建多模块 AST 束。依赖先于或后于主模块均可，函数可达性按调用闭包筛选。 | EN: build multi-module AST bundle. Dependencies may precede or follow main module; function reachability filtered by call closure.
 fn m_build_bundle(pkg: str, root: str) -> str {
     let main_path: str = pkg.clone() + "/src/main.li";
     let main_ast: str = m_parse_file(main_path.clone());
@@ -203,7 +203,7 @@ fn m_build_bundle(pkg: str, root: str) -> str {
         bundle = bundle + "  Module name=" + mn.clone() + " prefix=main::" + mn.clone() + "\n" + m_strip_program(sub_ast.clone());
         mi = mi + 1;
     }
-    // 依赖闭包（广度优先，按 li.toml 出现顺序）
+    // 依赖闭包（广度优先，按 li.toml 出现顺序） | EN: dependency closure (BFS, following li.toml order)
     let mut deps: [str] = m_parse_deps(fs::read_text(pkg.clone() + "/li.toml"));
     let mut seen: [str] = [""];
     seen.pop();
@@ -238,8 +238,8 @@ fn main() {
     }
     let src: str = fs::read_text(path.clone());
     if src.len() == 0 && path.len() > 0 {
-        // 空文件是合法输入（只输出 eof）；仅当文件不存在/不可读时 read_text 也返回空串，
-        // 这里用 __sys_write_file 不可行，改为由调用方保证文件存在（差分脚本会预检）。
+        // 空文件是合法输入（只输出 eof）；仅当文件不存在/不可读时 read_text 也返回空串， | EN: an empty file is valid input (emits only eof); read_text also returns empty when missing/unreadable,
+        // 这里用 __sys_write_file 不可行，改为由调用方保证文件存在（差分脚本会预检）。 | EN: cannot use __sys_write_file here; callers ensure the file exists (differential scripts pre-check).
     }
     let cmd: str = process::env("LI_FRONT_CMD");
     let pkg: str = process::env("LI_FRONT_PKG");
@@ -262,7 +262,7 @@ fn main() {
         return;
     }
     if cmd.clone() == "emitast" || cmd.clone() == "emitastasm" {
-        // 调试/自举加速入口：直接读取 AST 转储（或包模式 AST 束），跳过词法与语法分析。
+        // 调试/自举加速入口：直接读取 AST 转储（或包模式 AST 束），跳过词法与语法分析。 | EN: debug/bootstrap acceleration entry: read AST dump (or package AST bundle), skipping lexer and parser.
         let ast: str = src.clone();
         let mut out: str = emit::emit_program(ast.clone());
         if cmd.clone() == "emitastasm" { out = emit::emit_program_asm(ast.clone()); }

@@ -1,4 +1,4 @@
-// 字符串：转义、Unicode、空串、原始多字节
+// 字符串：转义、Unicode、空串、原始多字节 | EN: strings: escapes, Unicode, empty string, raw multibyte
 "" "a" "hello, li" "中文 字符串 ！" "emoji 😀 🚀"
 "\n\t\r\0\\\""
 "\x41\x7a\x00\x09\xff\x80\x4a"

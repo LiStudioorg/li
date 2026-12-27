@@ -1,4 +1,4 @@
-// net/tcp 单元测试：地址解析（纯函数）与可选的回环回显（由 LI_TEST_TCP_PORT 注入）
+// net/tcp 单元测试：地址解析（纯函数）与可选的回环回显（由 LI_TEST_TCP_PORT 注入） | EN: net/tcp unit tests: address parsing (pure function) and optional loopback echo (via LI_TEST_TCP_PORT)
 
 use core::base;
 
@@ -30,7 +30,7 @@ fn test_parse_host_port() {
 #[test]
 fn test_echo_loopback() {
     __test_begin("tcp::echo_loopback");
-    // 端口由测试编排脚本启动的回显服务注入；未设置时仅验证解析函数
+    // 端口由测试编排脚本启动的回显服务注入；未设置时仅验证解析函数 | EN: port injected by the echo server started in test orchestration; without it only parsing functions are tested
     let port_s: str = __env("LI_TEST_TCP_PORT");
     if port_s.len() == 0 {
         let p = parse_host_port("127.0.0.1:7");

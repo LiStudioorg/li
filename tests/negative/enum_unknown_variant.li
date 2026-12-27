@@ -1,4 +1,4 @@
-// 负例：引用枚举中不存在的变体，必须报“未知变体”（M2）
+// 负例：引用枚举中不存在的变体，必须报“未知变体”（M2） | EN: Negative: reference nonexistent enum variant must report unknown variant (M2)
 enum Color {
     Red,
     Green,

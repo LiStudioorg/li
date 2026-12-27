@@ -1,4 +1,4 @@
-// M2 语言增量测试：`&mut T` 独占可变借用（局部可变借用写回、独占借用检查、&mut 形参只读视图）
+// M2 语言增量测试：`&mut T` 独占可变借用（局部可变借用写回、独占借用检查、&mut 形参只读视图） | EN: M2 language increment test: `&mut T` exclusive mutable borrows (local writeback, exclusivity checking, &mut param read-only view)
 use core::base;
 
 fn plus_one_view(r: &mut i64) -> i64 {
@@ -15,7 +15,7 @@ fn t_mut_ref_accumulate() {
         *r += 3;
     }
     base::assert_eq_i64(x, 18, "经 &mut 写回");
-    // 借用作用域结束后可再次取可变借用（顺序借用）
+    // 借用作用域结束后可再次取可变借用（顺序借用） | EN: after borrow scope ends, mutable borrow can be taken again (sequential borrows)
     {
         let r2 = &mut x;
         *r2 = 100;
@@ -67,7 +67,7 @@ fn t_mut_ref_param_and_shared_after() {
     let got: i64 = plus_one_view(&mut v);
     base::assert_eq_i64(got, 42, "&mut 形参读取");
     base::assert_eq_i64(v, 41, "形参视图不改写调用方");
-    // 共享借用结束后（内层块退出）再取可变借用
+    // 共享借用结束后（内层块退出）再取可变借用 | EN: after shared borrow ends (inner block exits), take a mutable borrow
     let w: i64 = 7;
     {
         let s = &w;

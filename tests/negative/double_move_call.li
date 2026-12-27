@@ -1,4 +1,4 @@
-// 负例：按值传参后再次使用实参
+// 负例：按值传参后再次使用实参 | EN: Negative: use argument again after passing by value
 fn take(s: str) -> i64 {
     return s.len();
 }

@@ -1,4 +1,4 @@
-// core/error 单元测试
+// core/error 单元测试 | EN: core/error unit tests
 use core::base;
 
 

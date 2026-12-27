@@ -1,4 +1,4 @@
-// 原生后端 panic 示例：预期退出码 101、标准错误包含 "native panic"
+// 原生后端 panic 示例：预期退出码 101、标准错误包含 "native panic" | EN: Native backend panic example: expected exit code 101, stderr contains "native panic"
 fn main() {
     __panic("native panic");
 }

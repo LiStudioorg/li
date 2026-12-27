@@ -1,2 +1,2 @@
-// 词法负例：无法识别的字符
+// 词法负例：无法识别的字符 | EN: lex negative: unrecognized character
 let a = 1 @ 2;
