@@ -40,23 +40,31 @@ jobs:
           git clone --mirror "$SOURCE_URL" repo.git
           cd repo.git
 
-          # ── 4. 推到 Codeberg ──
-          # Push to Codeberg.
-          git remote set-url origin "$CODEBERG_URL"
-          git push --mirror origin
+          # ── 4. 推送到 Codeberg ──
+          # Push branches and tags to Codeberg. GitHub pull-request refs (refs/pull/*)
+          # are intentionally excluded because Forgejo/Codeberg rejects them.
+          push_mirror() {
+            local remote="$1"
+            git push --force --prune "$remote" \
+              '+refs/heads/*:refs/heads/*' \
+              '+refs/tags/*:refs/tags/*'
+          }
 
-          # ── 5. 推到 Gitea（新增一个 remote） ──
-          # Push to Gitea (add a new remote).
+          git remote set-url origin "$CODEBERG_URL"
+          push_mirror origin
+
+          # ── 5. 推送到 Gitea（新增一个 remote） ──
+          # Push branches and tags to Gitea (add a new remote).
           git remote add gitea "$GITEA_URL"
-          git push --mirror gitea
+          push_mirror gitea
 
           # ── 6. 分别校验两个目标 ──
-          # Verify both targets separately.
+          # Verify branches and tags on both targets separately.
           verify_remote() {
             local remote="$1" label="$2"
             echo "::group::Verification ($label)"
-            git for-each-ref --format='%(refname) %(objectname)' | sort > /tmp/local.refs
-            git ls-remote "$remote" | awk '{print $2" "$1}' | grep -v '^HEAD' | sort > /tmp/remote.refs
+            git for-each-ref --format='%(refname) %(objectname)' refs/heads refs/tags | sort > /tmp/local.refs
+            git ls-remote "$remote" 'refs/heads/*' 'refs/tags/*' | awk '{print $2" "$1}' | sort > /tmp/remote.refs
             if diff -q /tmp/local.refs /tmp/remote.refs >/dev/null; then
               echo "✅ $label: refs match exactly."
             else
