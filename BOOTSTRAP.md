@@ -98,3 +98,13 @@ bash scripts/run_all_tests.sh
 ## 9. 恢复演练
 
 建议每季度用火种包在干净机器重建一次 hello world + 全量测试；每半年从 stage0 全量重建最新版并记录哈希与耗时。联系人：仓库维护者 `li63050a`。
+
+
+## 7. 自动化构建、备份与发行
+
+- 版本与工具链集中在 `li.release.toml` 与 `VERSION`（当前 `0.3.0-dev`；Rust 1.101.0、Python 3.12）；`scripts/preflight.sh` 负责校验，CI 设置 `STRICT_TOOLCHAIN=1` 严格失败。
+- 一键入口：`./install.sh --script <build|hello|test|preflight|selfhost|bootstrap|fire|backup|release-dryrun>`，或直接 `bash scripts/oneclick.sh <命令>`。
+- 自举链：`bash scripts/bootstrap_chain.sh` = Rust stage0 → stage0 编译 li 前端 stage1 → stage1 自编译 stage2（`--verify` 追加 stage3 比对）。
+- 火种包/备份：`bash scripts/backup.sh --out dist` 会先确保 stage0→stage1→stage2 自举链产物，再生成 `fire-YYYYMMDD.tar.gz`（含源码、stage0、tests、`bootstrap/stage1`、`bootstrap/stage2` 产物、git.bundle、SHA256SUMS）并附 `.sha256`。
+- 自动发行：推送 `v*` 标签触发 `.github/workflows/release.yml`，严格预检 → 构建 stage0 → 全量门禁 → `scripts/release.sh --dry-run` 生成火种包/源码包/SHA256SUMS → 自动创建 GitHub Release。每周一 `.github/workflows/backup.yml` 自动生成并上传火种包 artifact（保留 90 天）。
+- 用户安装/升级：`install.sh` 默认从 GitHub Release 拉取最新火种包，解压到 `~/.local/li/versions/<tag>`，检测到旧版自动切换 `current` 与 `~/.local/bin/li`；`--version` 可指定版本。

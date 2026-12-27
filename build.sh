@@ -3,7 +3,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.cargo/bin:$PATH"
-cargo build --release --manifest-path compiler/bootstrap/Cargo.toml
+bash scripts/preflight.sh
+cargo build --release --locked --manifest-path compiler/bootstrap/Cargo.toml
 LI=compiler/bootstrap/target/release/li
 "$LI" version
 "$LI" run examples/hello.li

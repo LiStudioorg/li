@@ -20,7 +20,3 @@ li-lexer = { path = "../../crates/li-lexer" }
 li-parser = { path = "../../crates/li-parser" }
 li-astdump = { path = "../../crates/li-astdump" }
 li-tomlkit = { path = "../../crates/li-tomlkit" }
-
-[profile.release]
-opt-level = 2
-debug = false
