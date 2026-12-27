@@ -1,0 +1,20 @@
+# li 目标注册表条目：sh4-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "sh4-unknown-linux-gnu"
+arch = "sh4"
+family = "cpu"
+os = "linux"
+pointer_width = 32
+endian = "little"
+object_format = "elf"
+abi = "sh4-linux"
+tier = "M3"
+implemented = false
+features = ["fpu"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "SuperH SH-4 Linux"
+
+[link]
+static = true

@@ -1,0 +1,15 @@
+// 发射器语料 07：字符串 byte_at/slice 与 unsafe 块（审计元信息按透明降级）
+fn main() -> i64 {
+    let s: str = "hello, li";
+    let b: i64 = s.byte_at(0);
+    let t: str = s.slice(0, 5);
+    let mut ms: i64 = 0;
+    unsafe(id = "corpus.time", reason = "读取墙上时钟需要系统调用", invariant = "返回值非负，不改变字符串内容") {
+        ms = __sys_time_ms();
+    }
+    __println(t.clone());
+    if b == 104 && ms >= 0 {
+        __println("sys-ok");
+    }
+    return 0;
+}

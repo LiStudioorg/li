@@ -1,0 +1,17 @@
+fn flag(n: i64) -> bool {
+    return n > 0 && (n % 2 == 0 || n == 7);
+}
+
+fn main() {
+    let a: bool = flag(4);
+    let b: bool = !a;
+    let c: bool = a && b || a;
+    if c {
+        __println("yes");
+    } else {
+        __println("no");
+    }
+    if a != b {
+        __println("diff");
+    }
+}

@@ -1,0 +1,6 @@
+// 负例：常量类型标注与初值类型不一致（M2 const）
+const NAME: i64 = "li";
+
+fn main() {
+    __println_i64(NAME);
+}

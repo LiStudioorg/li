@@ -1,0 +1,8 @@
+# sys/fs 目标裁剪配置：无文件系统的裸机/内核目标整体裁剪
+[prune]
+profile = "sys-hosted"
+keep_all = false
+keep = ["count_lines"]
+drop_on = ["bare-metal", "kernel", "wasi", "uefi"]
+unsupported = []
+notes = "无文件系统的目标仅保留纯函数 count_lines"

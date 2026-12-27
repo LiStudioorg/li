@@ -1,0 +1,10 @@
+# sys/fs 不安全审计清单
+[audit]
+package = "sys/fs"
+unsafe_blocks = 2
+policy = "warn"
+public_unsafe_fns = 0
+
+[blocks]
+"sys.fs.read_file" = "reason=读取宿主文件必须发起文件系统系统调用; invariant=返回合法 UTF-8，失败为空串"
+"sys.fs.write_file" = "reason=写入宿主文件必须发起文件系统系统调用; invariant=成功返回 0、失败返回 -1"

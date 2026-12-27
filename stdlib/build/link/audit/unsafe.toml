@@ -1,0 +1,5 @@
+[audit]
+package = "build/link"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "仅使用安全内建 __stage/__target，零 unsafe"

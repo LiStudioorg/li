@@ -1,0 +1,83 @@
+// M2 语言增量测试：`&mut T` 独占可变借用（局部可变借用写回、独占借用检查、&mut 形参只读视图）
+use core::base;
+
+fn plus_one_view(r: &mut i64) -> i64 {
+    return *r + 1;
+}
+
+#[test]
+fn t_mut_ref_accumulate() {
+    __test_begin("局部可变借用写回与复合赋值");
+    let mut x: i64 = 10;
+    {
+        let r = &mut x;
+        *r = *r + 5;
+        *r += 3;
+    }
+    base::assert_eq_i64(x, 18, "经 &mut 写回");
+    // 借用作用域结束后可再次取可变借用（顺序借用）
+    {
+        let r2 = &mut x;
+        *r2 = 100;
+    }
+    base::assert_eq_i64(x, 100, "第二次可变借用");
+    let y: i64 = x;
+    base::assert_eq_i64(y, 100, "借用结束后可直接读取");
+    __test_end();
+}
+
+#[test]
+fn t_mut_ref_loop_and_scalars() {
+    __test_begin("循环内可变借用与 f64/bool/str 标量");
+    let mut sum: i64 = 0;
+    let mut i: i64 = 1;
+    while i <= 4 {
+        {
+            let r = &mut sum;
+            *r += i;
+        }
+        i = i + 1;
+    }
+    base::assert_eq_i64(sum, 10, "循环累加 1+2+3+4");
+    let mut f: f64 = 1.5;
+    {
+        let rf = &mut f;
+        *rf = *rf * 2.0;
+    }
+    base::assert_near_f64(f, 3.0, 0.0001, "f64 可变借用");
+    let mut flag: bool = false;
+    {
+        let rb = &mut flag;
+        *rb = true;
+    }
+    base::assert_eq_bool(flag, true, "bool 可变借用");
+    let mut s: str = "a".clone();
+    {
+        let rs = &mut s;
+        *rs = "b".clone();
+    }
+    base::assert_eq_str(s.clone(), "b", "str 可变借用写回");
+    __test_end();
+}
+
+#[test]
+fn t_mut_ref_param_and_shared_after() {
+    __test_begin("&mut 形参（只读视图）与共享借用顺序");
+    let mut v: i64 = 41;
+    let got: i64 = plus_one_view(&mut v);
+    base::assert_eq_i64(got, 42, "&mut 形参读取");
+    base::assert_eq_i64(v, 41, "形参视图不改写调用方");
+    // 共享借用结束后（内层块退出）再取可变借用
+    let w: i64 = 7;
+    {
+        let s = &w;
+        base::assert_eq_i64(*s, 7, "共享借用读取");
+    }
+    let mut m: i64 = 7;
+    {
+        let r = &mut m;
+        *r += 1;
+    }
+    base::assert_eq_i64(m, 8, "共享结束后可变借用");
+    __test_end();
+}

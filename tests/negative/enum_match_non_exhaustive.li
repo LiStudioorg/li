@@ -1,0 +1,15 @@
+// 负例：枚举 match 缺少变体分支且无通配分支，必须报“非穷尽”（M2）
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+fn main() {
+    let c: Color = Color::Red;
+    let x: i64 = match c {
+        Color::Red => 1,
+        Color::Green => 2,
+    };
+    __println_i64(x);
+}

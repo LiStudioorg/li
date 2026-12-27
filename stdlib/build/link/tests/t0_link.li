@@ -1,0 +1,42 @@
+// build/link 单元测试：元信息与命名规则
+
+use core::base;
+
+#[test]
+fn test_metadata() {
+    __test_begin("link::metadata");
+    base::assert_eq_i64(stage(), 1, "M1 施工段号为 1");
+    base::assert_eq_str(compiler_version(), "0.1.0-M1-seed", "编译器版本");
+    base::assert_eq_str(libc_magic(), "LIBC", "镜像魔数");
+    base::assert_eq_i64(libc_format_version(), 1, "格式版本");
+    base::assert_eq_i64(image_header_bytes(), 32, "头部字节数");
+    base::assert_eq_i64(section_entry_bytes(), 16, "分区表项字节数");
+    base::assert_eq_i64(stage(), __stage(), "与内建一致");
+    base::assert_eq_bool(link_self_check(), true, "self_check");
+    __test_end();
+}
+
+#[test]
+fn test_naming() {
+    __test_begin("link::naming");
+    base::assert_eq_str(object_suffix("aarch64-apple-darwin"), ".o", "苹果目标对象后缀");
+    base::assert_eq_str(object_suffix("bytecode"), ".libc", "字节码镜像后缀");
+    base::assert_eq_str(object_suffix("x86_64-unknown-linux-gnu"), ".out", "未实现目标占位后缀");
+    base::assert_eq_str(exe_name("demo", "aarch64-apple-darwin"), "demo", "苹果可执行名无后缀");
+    base::assert_eq_str(exe_name("demo", "bytecode"), "demo.libc", "字节码可执行名");
+    base::assert_eq_bool(has_native_backend("aarch64-apple-darwin"), true, "原生后端存在");
+    base::assert_eq_bool(has_native_backend("x86_64-unknown-linux-gnu"), false, "M1 未实现 x86-64 原生");
+    let d = describe_build("app");
+    base::assert_true(d.len() > 0, "describe_build 非空");
+    let p = pipeline_summary();
+    base::assert_true(p.len() > 0, "pipeline_summary 非空");
+    __test_end();
+}
+
+#[test]
+fn test_target_name_matches_image() {
+    __test_begin("link::target_name");
+    // li test 以字节码镜像运行，__target() 应报告 bytecode
+    base::assert_eq_str(target_name(), "bytecode", "__target()");
+    __test_end();
+}

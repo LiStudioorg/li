@@ -1,0 +1,9 @@
+// 负例：i64 的 match 未提供通配分支，必须报“非穷尽”（M2）
+fn main() {
+    let x: i64 = 5;
+    let y: i64 = match x {
+        1 => 10,
+        2 => 20,
+    };
+    __println_i64(y);
+}

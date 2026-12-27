@@ -1,0 +1,7 @@
+# ai/grad 目标裁剪配置：参考实现（纯计算），嵌入式和 GPU 目标可按需裁剪
+[prune]
+profile = "ai-host"
+keep_all = true
+drop_on = ["8051", "avr"]
+unsupported = []
+notes = "解析梯度/数值校验为标量参考实现"

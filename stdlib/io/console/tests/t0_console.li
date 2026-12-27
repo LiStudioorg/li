@@ -1,0 +1,14 @@
+// io/console 单元测试：仅测纯格式化辅助函数（打印函数会污染测试行格式，改由
+// tests/e2e/console_output.li 端到端程序校验输出内容）
+
+use core::base;
+
+#[test]
+fn test_console_helpers() {
+    __test_begin("console::helpers");
+    base::assert_eq_str(banner("*", 5), "*****", "banner");
+    base::assert_eq_str(banner("-", 0), "", "banner 宽度 0");
+    base::assert_eq_str(banner("ab", 3), "ababab", "banner 多字符单元");
+    base::assert_eq_bool(console_self_check(), true, "self_check");
+    __test_end();
+}

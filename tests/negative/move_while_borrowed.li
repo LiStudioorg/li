@@ -1,0 +1,8 @@
+// 负例：共享借用存活期间移动原变量
+fn main() {
+    let s: str = "borrowed";
+    let r = &s;
+    let t: str = s;
+    __println_i64(r.len());
+    __println(t);
+}

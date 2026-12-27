@@ -1,0 +1,13 @@
+// 负例：引用枚举中不存在的变体，必须报“未知变体”（M2）
+enum Color {
+    Red,
+    Green,
+}
+
+fn main() {
+    let c: Color = Color::Purple;
+    let x: i64 = match c {
+        _ => 0,
+    };
+    __println_i64(x);
+}

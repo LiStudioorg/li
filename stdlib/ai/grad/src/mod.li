@@ -1,0 +1,171 @@
+// =====================================================================
+// li 官方库 · ai/grad（自动微分/梯度库，参考实现）
+// 职责：提供均方误差损失及其梯度、线性模型损失/解析梯度/数值梯度（中心差分）、
+//       SGD 参数更新与最小二乘训练循环。
+// 说明：M1 无闭包/泛型，梯度校验以“线性模型 f(w)=w·x”作为可微样例，
+//       解析梯度与数值梯度可互相印证（差分测试）。
+// 本库为纯计算库，零 unsafe。
+// =====================================================================
+use core::base;
+
+/// 空 f64 数组。
+fn empty_f64() -> [f64] {
+    let mut a: [f64] = [0.0];
+    a.pop();
+    return a;
+}
+
+/// 均方误差：mean((pred[i] - target[i])^2)，要求长度一致。
+pub fn mse_loss(pred: &[f64], target: &[f64]) -> f64 {
+    let n: i64 = pred.len();
+    if n != target.len() || n == 0 {
+        __panic("grad::mse_loss：长度不一致或为空");
+    }
+    let mut s: f64 = 0.0;
+    let mut i: i64 = 0;
+    while i < n {
+        let d: f64 = pred[i] - target[i];
+        s = s + d * d;
+        i = i + 1;
+    }
+    let nf: f64 = n as f64;
+    return s / nf;
+}
+
+/// MSE 对 pred 的梯度：2/n * (pred[i] - target[i])。
+pub fn mse_grad(pred: &[f64], target: &[f64]) -> [f64] {
+    let n: i64 = pred.len();
+    if n != target.len() || n == 0 {
+        __panic("grad::mse_grad：长度不一致或为空");
+    }
+    let nf: f64 = n as f64;
+    let mut g: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < n {
+        g.push(2.0 * (pred[i] - target[i]) / nf);
+        i = i + 1;
+    }
+    return g;
+}
+
+/// 线性模型预测：w[0] 为偏置（bias），w[1..] 为权重；x 长度 = w.len() - 1。
+pub fn linear_predict(w: &[f64], x: &[f64]) -> f64 {
+    let d: i64 = w.len() - 1;
+    if d < 0 || d != x.len() {
+        __panic("grad::linear_predict：权重长度必须为特征数 + 1（含偏置）");
+    }
+    let mut s: f64 = w[0];
+    let mut i: i64 = 0;
+    while i < d {
+        s = s + w[i + 1] * x[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+/// 单样本平方损失：(w·x - target)^2。
+pub fn linear_mse_loss(w: &[f64], x: &[f64], target: f64) -> f64 {
+    let d: f64 = linear_predict(w, x) - target;
+    return d * d;
+}
+
+/// 单样本平方损失对 w 的解析梯度：2*(pred - target)*[1, x...]。
+pub fn linear_mse_grad(w: &[f64], x: &[f64], target: f64) -> [f64] {
+    let err: f64 = linear_predict(w, x) - target;
+    let coef: f64 = 2.0 * err;
+    let mut g: [f64] = empty_f64();
+    g.push(coef);
+    let mut i: i64 = 0;
+    while i < x.len() {
+        g.push(coef * x[i]);
+        i = i + 1;
+    }
+    return g;
+}
+
+/// 数值梯度（中心差分）：(L(w+eps*e_j) - L(w-eps*e_j)) / (2*eps)。
+pub fn linear_mse_grad_numeric(w: &[f64], x: &[f64], target: f64, eps: f64) -> [f64] {
+    let k: i64 = w.len();
+    let mut g: [f64] = empty_f64();
+    let mut j: i64 = 0;
+    while j < k {
+        let mut wp: [f64] = w.clone();
+        let mut wm: [f64] = w.clone();
+        wp.set(j, w[j] + eps);
+        wm.set(j, w[j] - eps);
+        let lp: f64 = linear_mse_loss(&wp, x, target);
+        let lm: f64 = linear_mse_loss(&wm, x, target);
+        g.push((lp - lm) / (2.0 * eps));
+        j = j + 1;
+    }
+    return g;
+}
+
+/// 两个等长数组的最大绝对差。
+pub fn max_abs_diff(a: &[f64], b: &[f64]) -> f64 {
+    if a.len() != b.len() {
+        __panic("grad::max_abs_diff：长度不一致");
+    }
+    let mut m: f64 = 0.0;
+    let mut i: i64 = 0;
+    while i < a.len() {
+        let mut d: f64 = a[i] - b[i];
+        if d < 0.0 {
+            d = -d;
+        }
+        if d > m {
+            m = d;
+        }
+        i = i + 1;
+    }
+    return m;
+}
+
+/// SGD 更新：w_new[i] = w[i] - lr * grad[i]。
+pub fn sgd_step(w: &[f64], grad: &[f64], lr: f64) -> [f64] {
+    if w.len() != grad.len() {
+        __panic("grad::sgd_step：权重与梯度长度不一致");
+    }
+    let mut out: [f64] = empty_f64();
+    let mut i: i64 = 0;
+    while i < w.len() {
+        out.push(w[i] - lr * grad[i]);
+        i = i + 1;
+    }
+    return out;
+}
+
+/// 单特征线性回归（模型 y ≈ w[0] + w[1]*x）批量梯度下降。
+/// 返回 [bias, weight]；损失为所有样本平方误差均值。
+pub fn train_linear(x: &[f64], y: &[f64], lr: f64, steps: i64) -> [f64] {
+    let n: i64 = x.len();
+    if n != y.len() || n == 0 {
+        __panic("grad::train_linear：样本长度不一致或为空");
+    }
+    let nf: f64 = n as f64;
+    let mut w: [f64] = [0.0, 0.0];
+    let mut step: i64 = 0;
+    while step < steps {
+        let mut g0: f64 = 0.0;
+        let mut g1: f64 = 0.0;
+        let mut i: i64 = 0;
+        while i < n {
+            let pred: f64 = w[0] + w[1] * x[i];
+            let err: f64 = pred - y[i];
+            g0 = g0 + 2.0 * err;
+            g1 = g1 + 2.0 * err * x[i];
+            i = i + 1;
+        }
+        g0 = g0 / nf;
+        g1 = g1 / nf;
+        w.set(0, w[0] - lr * g0);
+        w.set(1, w[1] - lr * g1);
+        step = step + 1;
+    }
+    return w;
+}
+
+/// 让 base 依赖被实际使用。
+pub fn grad_self_check() -> bool {
+    return base::abs_i64(-2) == 2;
+}

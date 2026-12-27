@@ -1,0 +1,6 @@
+// 负例：unsafe 块缺少 reason / invariant
+fn main() {
+    unsafe(id = "neg.no_contract", reason = "", invariant = "") {
+        __sys_exit(0);
+    }
+}

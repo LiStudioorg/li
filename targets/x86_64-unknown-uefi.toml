@@ -1,0 +1,20 @@
+# li 目标注册表条目：x86_64-unknown-uefi
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "x86_64-unknown-uefi"
+arch = "x86_64"
+family = "cpu"
+os = "uefi"
+pointer_width = 64
+endian = "little"
+object_format = "pe-coff"
+abi = "uefi-msabi"
+tier = "M3"
+implemented = false
+features = ["sse2"]
+std_profile = "uefi"
+packaging = "efi"
+signing = "secure-boot-sign"
+description = "UEFI 固件应用（x86-64，无 std）"
+
+[link]
+static = true

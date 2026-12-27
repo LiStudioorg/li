@@ -1,0 +1,7 @@
+# core/mem 目标裁剪配置：纯计算库；在 8 位指针目标（8051/AVR）上关闭（栈过小）
+[prune]
+profile = "core-pure"
+keep_all = true
+drop_on = ["8051", "avr"]
+unsupported = []
+notes = "依赖动态数组分配器；8 位资源受限目标默认裁剪"

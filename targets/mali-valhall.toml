@@ -1,0 +1,20 @@
+# li 目标注册表条目：mali-valhall
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "mali-valhall"
+arch = "mali"
+family = "gpu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "mali-binary"
+abi = "valhall"
+tier = "M4"
+implemented = false
+features = ["valhall", "midgard"]
+std_profile = "gpu-kernel"
+packaging = "bin"
+signing = "none"
+description = "Arm Mali GPU（Valhall 架构）"
+
+[link]
+static = true

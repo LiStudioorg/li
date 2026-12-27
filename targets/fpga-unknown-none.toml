@@ -1,0 +1,20 @@
+# li 目标注册表条目：fpga-unknown-none
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "fpga-unknown-none"
+arch = "fpga"
+family = "fpga"
+os = "none"
+pointer_width = 32
+endian = "little"
+object_format = "raw-bitstream"
+abi = "hls"
+tier = "M4"
+implemented = false
+features = ["hls", "soft-core"]
+std_profile = "fpga-kernel"
+packaging = "bitstream"
+signing = "none"
+description = "通用 FPGA（高层次综合/软核目标，工具链相关）"
+
+[link]
+static = true

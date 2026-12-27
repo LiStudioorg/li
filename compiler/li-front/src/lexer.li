@@ -1,0 +1,606 @@
+// =====================================================================
+// li 自举前端 · 词法器（M3.1）
+// 职责：把 li 源码切分为与种子编译器 `compiler/bootstrap/src/lexer.rs` 完全一致的
+//       规范 token 流（行:列、种类、转义载荷），供 `scripts/diff_front.py` 差分验证。
+// 约束：
+//   - 只使用 li 基础子集（struct / 数组 / 循环 / 字符串 / 函数），不依赖泛型/闭包；
+//   - li 的 `len()` / `__str_slice` 按**字符（Unicode 标量）**计，本词法器全程按字符下标
+//     扫描，列号每字符 +1（与 Rust 种子按 char 计列一致）；需要原始字节值时先用
+//     `__str_byte` 取整字符的字节（单字节 ASCII 码点即其字节值）；
+//   - 非 ASCII 字符一律视为标识符字符（完整 Unicode 分类表列入后续里程碑，语料集以内一致）；
+//   - 浮点字面量只输出种类（载荷为空），不做浮点格式化跨语言比对。
+// =====================================================================
+
+/// 规范记号：kind 为种类名，text 为转义载荷，line/col 为 1 起始的行列号
+pub struct Tok {
+    kind: str,
+    text: str,
+    val: str,
+    iv: i64,
+    line: i64,
+    col: i64,
+}
+
+/// 词法结果：ok=false 时 err_line/err_col/err_msg 描述首个词法错误
+pub struct LexOut {
+    ok: bool,
+    toks: [Tok],
+    err_line: i64,
+    err_col: i64,
+    err_msg: str,
+}
+
+// ASCII 码点 0x00..0x7F 的表（每个字符 1 字节，字符下标即码点值）
+const ASCII_TABLE: str = "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0A\x0B\x0C\x0D\x0E\x0F\x10\x11\x12\x13\x14\x15\x16\x17\x18\x19\x1A\x1B\x1C\x1D\x1E\x1F\x20\x21\x22\x23\x24\x25\x26\x27\x28\x29\x2A\x2B\x2C\x2D\x2E\x2F\x30\x31\x32\x33\x34\x35\x36\x37\x38\x39\x3A\x3B\x3C\x3D\x3E\x3F\x40\x41\x42\x43\x44\x45\x46\x47\x48\x49\x4A\x4B\x4C\x4D\x4E\x4F\x50\x51\x52\x53\x54\x55\x56\x57\x58\x59\x5A\x5B\x5C\x5D\x5E\x5F\x60\x61\x62\x63\x64\x65\x66\x67\x68\x69\x6A\x6B\x6C\x6D\x6E\x6F\x70\x71\x72\x73\x74\x75\x76\x77\x78\x79\x7A\x7B\x7C\x7D\x7E\x7F";
+// U+0080..U+00FF 共 128 个字符（源码里按码点逐个写 \xNN 转义；`\xNN` 转义解码表）
+const CP_TABLE: str = "\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8A\x8B\x8C\x8D\x8E\x8F\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9D\x9E\x9F\xA0\xA1\xA2\xA3\xA4\xA5\xA6\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF\xB0\xB1\xB2\xB3\xB4\xB5\xB6\xB7\xB8\xB9\xBA\xBB\xBC\xBD\xBE\xBF\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF";
+// 十六进制字符表
+const HEX_DIGITS: str = "0123456789abcdef";
+
+/// 取字符下标 i 处的 1 字符字符串（调用方保证 0 <= i < s.len()）
+fn ch_at(s: str, i: i64) -> str {
+    return __str_slice(s, i, i + 1);
+}
+
+/// 取字符下标 i 处字符的单字节 ASCII 值；多字节字符返回 -1
+fn ascii_at(s: str, i: i64) -> i64 {
+    let c: str = ch_at(s.clone(), i);
+    return ascii_of(c.clone());
+}
+
+/// 单字节 ASCII 字符的字节值；多字节（非 ASCII）字符（UTF-8 首字节 >=0x80）返回 -1
+fn ascii_of(c: str) -> i64 {
+    let b: i64 = __str_byte(c.clone(), 0);
+    if b < 128 {
+        return b;
+    }
+    return -1;
+}
+
+fn is_digit(b: i64) -> bool {
+    return b >= 48 && b <= 57;
+}
+
+/// 标识符起始：ASCII 字母/下划线（非 ASCII 由调用方按 `c < 0` 放行）
+fn is_alpha_code(b: i64) -> bool {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95;
+}
+
+fn is_alnum_code(b: i64) -> bool {
+    return is_alpha_code(b) || is_digit(b);
+}
+
+fn hex_val(b: i64) -> i64 {
+    if b >= 48 && b <= 57 {
+        return b - 48;
+    }
+    if b >= 65 && b <= 70 {
+        return b - 55;
+    }
+    if b >= 97 && b <= 102 {
+        return b - 87;
+    }
+    return -1;
+}
+
+fn hex_char(d: i64) -> str {
+    return __str_slice(HEX_DIGITS, d, d + 1);
+}
+
+/// 码点 → 字符（对应种子词法器里 `s.push(v as char)`：0x00..0x7F 取 ASCII 表，
+/// 0x80..0xFF 取 U+0080..U+00FF 表；`\xNN` 转义只可能产生这两段码点）
+fn utf8_from_cp(cp: i64) -> str {
+    if cp < 0x80 {
+        return ch_at(ASCII_TABLE, cp);
+    }
+    return ch_at(CP_TABLE, cp - 0x80);
+}
+
+/// 记号载荷转义（与种子 `escape_token_text` 逐字符一致；原始字节 >=0x20 的字符原样保留）
+fn escape_text(s: str) -> str {
+    let n: i64 = s.len();
+    let mut out: str = "";
+    let mut i: i64 = 0;
+    while i < n {
+        let c: str = ch_at(s, i);
+        let b: i64 = ascii_of(c.clone());
+        if b == 92 {
+            out = out + "\\\\";
+        } else if b == 10 {
+            out = out + "\\n";
+        } else if b == 9 {
+            out = out + "\\t";
+        } else if b == 13 {
+            out = out + "\\r";
+        } else if b == 0 {
+            out = out + "\\0";
+        } else if b >= 0 && b < 0x20 {
+            out = out + "\\x" + hex_char(b / 16) + hex_char(b - (b / 16) * 16);
+        } else {
+            out = out + c.clone();
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// 关键字识别：命中返回关键字本身，否则返回空串
+fn keyword_of(word: str) -> str {
+    if word.clone() == "fn" { return "fn"; }
+    if word.clone() == "let" { return "let"; }
+    if word.clone() == "mut" { return "mut"; }
+    if word.clone() == "if" { return "if"; }
+    if word.clone() == "else" { return "else"; }
+    if word.clone() == "while" { return "while"; }
+    if word.clone() == "loop" { return "loop"; }
+    if word.clone() == "for" { return "for"; }
+    if word.clone() == "in" { return "in"; }
+    if word.clone() == "return" { return "return"; }
+    if word.clone() == "break" { return "break"; }
+    if word.clone() == "continue" { return "continue"; }
+    if word.clone() == "true" { return "true"; }
+    if word.clone() == "false" { return "false"; }
+    if word.clone() == "struct" { return "struct"; }
+    if word.clone() == "pub" { return "pub"; }
+    if word.clone() == "mod" { return "mod"; }
+    if word.clone() == "use" { return "use"; }
+    if word.clone() == "const" { return "const"; }
+    if word.clone() == "unsafe" { return "unsafe"; }
+    if word.clone() == "as" { return "as"; }
+    if word.clone() == "enum" { return "enum"; }
+    if word.clone() == "match" { return "match"; }
+    if word.clone() == "impl" { return "impl"; }
+    return "";
+}
+
+/// 空符号数组的 li 惯用法：先放一个占位元素再 pop 清空
+fn empty_toks() -> [Tok] {
+    let mut a: [Tok] = [Tok { kind: "", text: "", val: "", iv: 0, line: 0, col: 0 }];
+    a.pop();
+    return a;
+}
+
+fn fail(l: i64, c: i64, msg: str) -> LexOut {
+    let empty: [Tok] = empty_toks();
+    return LexOut { ok: false, toks: empty, err_line: l, err_col: c, err_msg: msg };
+}
+
+/// 词法分析入口：成功返回 ok=true 与以 eof 结尾的记号流；失败返回首个词法错误
+pub fn tokenize(src: str) -> LexOut {
+    let n: i64 = src.len();
+    let mut i: i64 = 0;
+    let mut line: i64 = 1;
+    let mut col: i64 = 1;
+    let mut toks: [Tok] = empty_toks();
+
+    while i < n {
+        let cc: str = ch_at(src.clone(), i);
+        let c: i64 = ascii_of(cc.clone());
+
+        // ---- 空白 ----
+        if c == 32 || c == 9 || c == 13 || c == 10 {
+            i = i + 1;
+            if c == 10 {
+                line = line + 1;
+                col = 1;
+            } else {
+                col = col + 1;
+            }
+            continue;
+        }
+
+        // ---- 注释（// 行注释 与 /* */ 可嵌套块注释）----
+        if c == 47 && i + 1 < n {
+            let c2: i64 = ascii_at(src.clone(), i + 1);
+            if c2 == 47 {
+                let mut run: bool = true;
+                while i < n && run {
+                    let bc: i64 = ascii_at(src.clone(), i);
+                    if bc == 10 {
+                        run = false;
+                    } else {
+                        i = i + 1;
+                        col = col + 1;
+                    }
+                }
+                continue;
+            }
+            if c2 == 42 {
+                let sl: i64 = line;
+                let sc: i64 = col;
+                i = i + 2;
+                col = col + 2;
+                let mut depth: i64 = 1;
+                while i < n && depth > 0 {
+                    let b1: i64 = ascii_at(src.clone(), i);
+                    let mut b2: i64 = -1;
+                    if i + 1 < n {
+                        b2 = ascii_at(src.clone(), i + 1);
+                    }
+                    if b1 == 47 && b2 == 42 {
+                        i = i + 2;
+                        col = col + 2;
+                        depth = depth + 1;
+                    } else if b1 == 42 && b2 == 47 {
+                        i = i + 2;
+                        col = col + 2;
+                        depth = depth - 1;
+                    } else if b1 == 10 {
+                        i = i + 1;
+                        line = line + 1;
+                        col = 1;
+                    } else {
+                        i = i + 1;
+                        col = col + 1;
+                    }
+                }
+                if depth != 0 {
+                    return fail(sl, sc, "块注释未闭合");
+                }
+                continue;
+            }
+        }
+
+        let l: i64 = line;
+        let c0: i64 = col;
+
+        // ---- 字符串字面量（支持 \n \t \r \\ \" \0 与 \xNN）----
+        if c == 34 {
+            i = i + 1;
+            col = col + 1;
+            let mut s: str = "";
+            let mut closed: bool = false;
+            while i < n {
+                let chs: str = ch_at(src.clone(), i);
+                let ch: i64 = ascii_of(chs.clone());
+                if ch == 34 {
+                    i = i + 1;
+                    col = col + 1;
+                    closed = true;
+                    break;
+                }
+                if ch == 92 {
+                    i = i + 1;
+                    col = col + 1;
+                    if i >= n {
+                        break;
+                    }
+                    let esc: str = ch_at(src.clone(), i);
+                    let e: i64 = ascii_of(esc.clone());
+                    i = i + 1;
+                    col = col + 1;
+                    if e == 110 {
+                        s = s + "\n";
+                    } else if e == 116 {
+                        s = s + "\t";
+                    } else if e == 114 {
+                        s = s + "\r";
+                    } else if e == 48 {
+                        s = s + "\0";
+                    } else if e == 92 {
+                        s = s + "\\";
+                    } else if e == 34 {
+                        s = s + "\"";
+                    } else if e == 120 {
+                        if i + 1 < n {
+                            let h1s: str = ch_at(src.clone(), i);
+                            let h2s: str = ch_at(src.clone(), i + 1);
+                            let hx: str = h1s.clone() + h2s.clone();
+                            let v1: i64 = hex_val(ascii_of(h1s.clone()));
+                            let v2: i64 = hex_val(ascii_of(h2s.clone()));
+                            i = i + 2;
+                            col = col + 2;
+                            if v1 < 0 || v2 < 0 {
+                                return fail(l, c0, "非法十六进制转义 \\x" + hx);
+                            }
+                            s = s + utf8_from_cp(v1 * 16 + v2);
+                        }
+                    } else {
+                        return fail(l, c0, "未知转义字符 \\" + esc.clone());
+                    }
+                } else {
+                    s = s + chs.clone();
+                    i = i + 1;
+                    col = col + 1;
+                }
+            }
+            if !closed {
+                return fail(l, c0, "字符串字面量未闭合");
+            }
+            toks.push(Tok { kind: "str", text: escape_text(s.clone()), val: s.clone(), iv: 0, line: l, col: c0 });
+            continue;
+        }
+
+        // ---- 数字字面量（0x/0X 十六进制、0b/0B 二进制、下划线分隔、可选小数与指数）----
+        if is_digit(c) {
+            if c == 48 && i + 1 < n {
+                let nx: i64 = ascii_at(src.clone(), i + 1);
+                if nx == 120 || nx == 88 || nx == 98 || nx == 66 {
+                    let mut radix: i64 = 2;
+                    let mut pfx: str = "二进制";
+                    let mut ntag: str = "0b";
+                    if nx == 120 || nx == 88 {
+                        radix = 16;
+                        pfx = "十六进制";
+                        ntag = "0x";
+                    }
+                    i = i + 2;
+                    col = col + 2;
+                    let mut digits: str = "";
+                    let mut scanning: bool = true;
+                    while i < n && scanning {
+                        let dc: i64 = ascii_at(src.clone(), i);
+                        if dc >= 0 && is_alnum_code(dc) {
+                            if dc != 95 {
+                                digits = digits + ch_at(src.clone(), i);
+                            }
+                            i = i + 1;
+                            col = col + 1;
+                        } else {
+                            scanning = false;
+                        }
+                    }
+                    if digits.len() == 0 {
+                        return fail(l, c0, pfx + " 字面量缺少数字");
+                    }
+                    let mut val: i64 = 0;
+                    let mut bad: bool = false;
+                    let dn: i64 = digits.len();
+                    let mut k: i64 = 0;
+                    while k < dn && !bad {
+                        let d: i64 = hex_val(ascii_at(digits.clone(), k));
+                        if d < 0 || d >= radix {
+                            bad = true;
+                        } else if val > (9223372036854775807 - d) / radix {
+                            bad = true;
+                        } else {
+                            val = val * radix + d;
+                            k = k + 1;
+                        }
+                    }
+                    if bad {
+                        return fail(l, c0, "非法" + pfx + "字面量 " + ntag + digits);
+                    }
+                    toks.push(Tok { kind: "int", text: __str_from_i64(val), val: "", iv: val, line: l, col: c0 });
+                    continue;
+                }
+            }
+            let mut raw: str = "";
+            let mut is_float: bool = false;
+            let mut num_run: bool = true;
+            while i < n && num_run {
+                let dc: i64 = ascii_at(src.clone(), i);
+                if dc >= 0 && (is_digit(dc) || dc == 95) {
+                    if dc != 95 {
+                        raw = raw + ch_at(src.clone(), i);
+                    }
+                    i = i + 1;
+                    col = col + 1;
+                } else {
+                    num_run = false;
+                }
+            }
+            // 仅当小数点后紧跟数字时视为浮点数，避免与 `1..2` 冲突
+            if i + 1 < n && ascii_at(src.clone(), i) == 46 && is_digit(ascii_at(src.clone(), i + 1)) {
+                is_float = true;
+                raw = raw + ".";
+                i = i + 1;
+                col = col + 1;
+                let mut frac_run: bool = true;
+                while i < n && frac_run {
+                    let dc: i64 = ascii_at(src.clone(), i);
+                    if dc >= 0 && (is_digit(dc) || dc == 95) {
+                        if dc != 95 {
+                            raw = raw + ch_at(src.clone(), i);
+                        }
+                        i = i + 1;
+                        col = col + 1;
+                    } else {
+                        frac_run = false;
+                    }
+                }
+            }
+            // 允许 1e10 / 1.5e-3 形式的指数（无数字则整体回退）
+            if i < n && (ascii_at(src.clone(), i) == 101 || ascii_at(src.clone(), i) == 69) {
+                let save_i: i64 = i;
+                let save_col: i64 = col;
+                let mut exp: str = ch_at(src.clone(), i);
+                i = i + 1;
+                col = col + 1;
+                if i < n {
+                    let sc: i64 = ascii_at(src.clone(), i);
+                    if sc == 43 || sc == 45 {
+                        exp = exp + ch_at(src.clone(), i);
+                        i = i + 1;
+                        col = col + 1;
+                    }
+                }
+                let mut has_digit: bool = false;
+                let mut exp_run: bool = true;
+                while i < n && exp_run {
+                    let dc: i64 = ascii_at(src.clone(), i);
+                    if dc >= 0 && is_digit(dc) {
+                        has_digit = true;
+                        exp = exp + ch_at(src.clone(), i);
+                        i = i + 1;
+                        col = col + 1;
+                    } else {
+                        exp_run = false;
+                    }
+                }
+                if has_digit {
+                    is_float = true;
+                    raw = raw + exp;
+                } else {
+                    i = save_i;
+                    col = save_col;
+                }
+            }
+            if is_float {
+                // 校验小数/指数形状；原文存入 val 供 AST 转储与发射器使用（text 仍为空以保持 tokens 差分口径）
+                let mut okf: bool = true;
+                let mut has_digit_f: bool = false;
+                let mut dots: i64 = 0;
+                let rn: i64 = raw.len();
+                let mut k: i64 = 0;
+                let mut j: i64 = 0;
+                let mut in_exp: bool = false;
+                while k < rn {
+                    let ck: str = ch_at(raw.clone(), k);
+                    let bk: i64 = ascii_of(ck.clone());
+                    if bk == 46 {
+                        dots = dots + 1;
+                        if dots > 1 || in_exp { okf = false; }
+                    } else if bk == 101 || bk == 69 {
+                        if in_exp || !has_digit_f { okf = false; }
+                        in_exp = true;
+                        has_digit_f = false;
+                        if k + 1 < rn {
+                            let bs: i64 = ascii_at(raw.clone(), k + 1);
+                            if bs == 43 || bs == 45 {
+                                k = k + 1;
+                            }
+                        }
+                    } else if is_digit(bk) {
+                        has_digit_f = true;
+                    } else {
+                        okf = false;
+                    }
+                    k = k + 1;
+                }
+                if !has_digit_f {
+                    okf = false;
+                }
+                if !okf {
+                    return fail(l, c0, "非法浮点字面量 " + raw);
+                }
+                toks.push(Tok { kind: "float", text: "", val: raw.clone(), iv: 0, line: l, col: c0 });
+            } else {
+                let mut val: i64 = 0;
+                let mut bad: bool = false;
+                let rn: i64 = raw.len();
+                let mut k: i64 = 0;
+                while k < rn && !bad {
+                    let d: i64 = ascii_at(raw.clone(), k) - 48;
+                    if d < 0 || d > 9 {
+                        bad = true;
+                    } else if val > (9223372036854775807 - d) / 10 {
+                        bad = true;
+                    } else {
+                        val = val * 10 + d;
+                        k = k + 1;
+                    }
+                }
+                if bad {
+                    return fail(l, c0, "非法整数字面量 " + raw);
+                }
+                toks.push(Tok { kind: "int", text: __str_from_i64(val), val: "", iv: val, line: l, col: c0 });
+            }
+            continue;
+        }
+
+        // ---- 标识符 / 关键字（非 ASCII 字符一律视为标识符字符）----
+        if (c >= 0 && is_alpha_code(c)) || c < 0 {
+            let mut ident: str = "";
+            let mut id_run: bool = true;
+            while i < n && id_run {
+                let ws: str = ch_at(src.clone(), i);
+                let wc: i64 = ascii_of(ws.clone());
+                if wc < 0 || is_alnum_code(wc) {
+                    ident = ident + ws.clone();
+                    i = i + 1;
+                    col = col + 1;
+                } else {
+                    id_run = false;
+                }
+            }
+            let kw: str = keyword_of(ident.clone());
+            if kw.len() > 0 {
+                toks.push(Tok { kind: kw.clone(), text: "", val: "", iv: 0, line: l, col: c0 });
+            } else {
+                toks.push(Tok { kind: "ident", text: escape_text(ident.clone()), val: ident.clone(), iv: 0, line: l, col: c0 });
+            }
+            continue;
+        }
+
+        // ---- 运算符与分隔符（多字符优先，与种子顺序一致）----
+        let mut n1: i64 = -1;
+        if i + 1 < n {
+            n1 = ascii_at(src.clone(), i + 1);
+        }
+        let mut kind: str = "";
+        if c == 58 && n1 == 58 {
+            kind = "coloncolon";
+        } else if c == 45 && n1 == 62 {
+            kind = "arrow";
+        } else if c == 61 && n1 == 62 {
+            kind = "fatarrow";
+        } else if c == 46 && n1 == 46 {
+            kind = "dotdot";
+        } else if c == 61 && n1 == 61 {
+            kind = "eqeq";
+        } else if c == 33 && n1 == 61 {
+            kind = "ne";
+        } else if c == 60 && n1 == 61 {
+            kind = "le";
+        } else if c == 62 && n1 == 61 {
+            kind = "ge";
+        } else if c == 60 && n1 == 60 {
+            kind = "shl";
+        } else if c == 62 && n1 == 62 {
+            kind = "shr";
+        } else if c == 38 && n1 == 38 {
+            kind = "andand";
+        } else if c == 124 && n1 == 124 {
+            kind = "oror";
+        } else if c == 43 && n1 == 61 {
+            kind = "pluseq";
+        } else if c == 45 && n1 == 61 {
+            kind = "minuseq";
+        } else if c == 42 && n1 == 61 {
+            kind = "stareq";
+        } else if c == 47 && n1 == 61 {
+            kind = "slasheq";
+        } else if c == 37 && n1 == 61 {
+            kind = "percenteq";
+        }
+        if kind.len() > 0 {
+            i = i + 2;
+            col = col + 2;
+            toks.push(Tok { kind: kind, text: "", val: "", iv: 0, line: l, col: c0 });
+            continue;
+        }
+        if c == 40 { kind = "lparen"; }
+        else if c == 41 { kind = "rparen"; }
+        else if c == 123 { kind = "lbrace"; }
+        else if c == 125 { kind = "rbrace"; }
+        else if c == 91 { kind = "lbracket"; }
+        else if c == 93 { kind = "rbracket"; }
+        else if c == 44 { kind = "comma"; }
+        else if c == 59 { kind = "semi"; }
+        else if c == 58 { kind = "colon"; }
+        else if c == 46 { kind = "dot"; }
+        else if c == 43 { kind = "plus"; }
+        else if c == 45 { kind = "minus"; }
+        else if c == 42 { kind = "star"; }
+        else if c == 47 { kind = "slash"; }
+        else if c == 37 { kind = "percent"; }
+        else if c == 61 { kind = "eq"; }
+        else if c == 60 { kind = "lt"; }
+        else if c == 62 { kind = "gt"; }
+        else if c == 33 { kind = "bang"; }
+        else if c == 38 { kind = "amp"; }
+        else if c == 124 { kind = "pipe"; }
+        else if c == 94 { kind = "caret"; }
+        else if c == 35 { kind = "hash"; }
+        if kind.len() == 0 {
+            return fail(l, c0, "无法识别的字符 '" + cc.clone() + "'");
+        }
+        i = i + 1;
+        col = col + 1;
+        toks.push(Tok { kind: kind, text: "", val: "", iv: 0, line: l, col: c0 });
+    }
+
+    toks.push(Tok { kind: "eof", text: "", val: "", iv: 0, line: line, col: col });
+    return LexOut { ok: true, toks: toks, err_line: 0, err_col: 0, err_msg: "" };
+}

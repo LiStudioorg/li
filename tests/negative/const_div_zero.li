@@ -1,0 +1,6 @@
+// 负例：常量表达式除零必须在编译期报错（M2 const）
+const BAD: i64 = 10 / 0;
+
+fn main() {
+    __println_i64(BAD);
+}

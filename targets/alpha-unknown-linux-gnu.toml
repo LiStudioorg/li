@@ -1,0 +1,20 @@
+# li 目标注册表条目：alpha-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "alpha-unknown-linux-gnu"
+arch = "alpha"
+family = "cpu"
+os = "linux"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "alpha-linux"
+tier = "M3"
+implemented = false
+features = ["lp64"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "DEC Alpha Linux（历史架构）"
+
+[link]
+static = true

@@ -1,0 +1,10 @@
+// 负例：带负载变体在 M2 tag 化最小路径中尚未支持，必须如实给出中文诊断
+enum Opt {
+    None,
+    Some(i64),
+}
+
+fn main() {
+    let o: Opt = Opt::None;
+    __println_i64(0);
+}

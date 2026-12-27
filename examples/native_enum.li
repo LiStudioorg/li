@@ -1,0 +1,55 @@
+// M2 原生示例：枚举（tag 化为 i64）+ match 降级在三条后端（VM / AArch64 / x86-64）通用
+// 构建：li build examples/native_enum.li --target x86_64-unknown-linux-gnu -o build/native_enum.x86
+//       li build examples/native_enum.li --target aarch64-apple-darwin -o build/native_enum.native
+// 输出应与 `li run examples/native_enum.li` 逐字节一致。
+
+enum Op {
+    Add,
+    Sub,
+    Mul,
+}
+
+enum Mode {
+    Fast,
+    Safe,
+}
+
+fn apply(op: Op, a: i64, b: i64) -> i64 {
+    return match op {
+        Op::Add => a + b,
+        Op::Sub => a - b,
+        Op::Mul => a * b,
+    };
+}
+
+fn mode_bonus(m: Mode) -> i64 {
+    return match m {
+        Mode::Fast => 100,
+        Mode::Safe => 7,
+    };
+}
+
+fn grade(score: i64) -> i64 {
+    return match score {
+        0 => -1,
+        _ => score * 10,
+    };
+}
+
+fn main() -> i64 {
+    __println("枚举与 match 原生验证");
+    __println_i64(apply(Op::Add, 3, 4));
+    __println_i64(apply(Op::Sub, 3, 4));
+    __println_i64(apply(Op::Mul, 3, 4));
+    let mut total: i64 = 0;
+    let mut i: i64 = 0;
+    while i < 3 {
+        let m: Mode = if i == 0 { Mode::Fast } else { Mode::Safe };
+        total = total + mode_bonus(m);
+        i = i + 1;
+    }
+    __println_i64(total);
+    __println_i64(grade(0));
+    __println_i64(grade(5));
+    return 0;
+}

@@ -1,0 +1,14 @@
+// 负例：任一分支移动后，块外使用必须保守报“已被移动”（M2 分支敏感移动分析）
+fn take_len(s: str) -> i64 {
+    return s.len();
+}
+
+fn main() {
+    let flag: bool = true;
+    let s: str = "abc".clone();
+    if flag {
+        let n: i64 = take_len(s);
+        __println_i64(n);
+    }
+    __println_i64(s.len());
+}

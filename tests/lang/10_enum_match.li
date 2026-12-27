@@ -1,0 +1,122 @@
+// M2 语言增量测试：枚举（tag 化为 i64）与 match（穷尽性检查、通配/绑定、`|` 多模式、字面量模式）
+// 降级只使用 Const/Copy/Bin/JumpIfTrue/Jump/Label，因此 VM、AArch64、x86-64 三个后端通用。
+use core::base;
+
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+enum Direction {
+    North,
+    South,
+    East,
+    West,
+}
+
+fn color_code(c: Color) -> i64 {
+    return match c {
+        Color::Red => 1,
+        Color::Green => 2,
+        Color::Blue => 3,
+    };
+}
+
+fn pick_color() -> Color {
+    let mut c: Color = Color::Green;
+    c = Color::Blue;
+    return c;
+}
+
+fn is_vertical(d: Direction) -> bool {
+    return match d {
+        Direction::North | Direction::South => true,
+        Direction::East | Direction::West => false,
+    };
+}
+
+fn describe_dir(d: Direction) -> i64 {
+    return match d {
+        Direction::North => 10,
+        _ => 99,
+    };
+}
+
+#[test]
+fn t_enum_values_and_function_abi() {
+    __test_begin("枚举值、赋值与函数往返");
+    let c: Color = Color::Red;
+    base::assert_eq_i64(color_code(c), 1, "Red → 1");
+    base::assert_eq_i64(color_code(Color::Blue), 3, "Blue → 3");
+    // 枚举是 Copy：同一变量可重复使用
+    base::assert_eq_i64(color_code(c), 1, "c 可重复使用");
+    base::assert_eq_i64(color_code(pick_color()), 3, "函数返回枚举");
+    __test_end();
+}
+
+#[test]
+fn t_match_enum_exhaustive() {
+    __test_begin("枚举 match 穷尽性、多模式与通配");
+    base::assert_eq_bool(is_vertical(Direction::North), true, "North 竖直");
+    base::assert_eq_bool(is_vertical(Direction::South), true, "South 竖直");
+    base::assert_eq_bool(is_vertical(Direction::East), false, "East 水平");
+    base::assert_eq_bool(is_vertical(Direction::West), false, "West 水平");
+    base::assert_eq_i64(describe_dir(Direction::North), 10, "North");
+    base::assert_eq_i64(describe_dir(Direction::East), 99, "通配分支");
+    // match 作为表达式参与 let 初始化
+    let d: Direction = Direction::West;
+    let n: i64 = match d {
+        Direction::West => 7,
+        Direction::North => 8,
+        Direction::South => 9,
+        Direction::East => 6,
+    };
+    base::assert_eq_i64(n, 7, "match 作为表达式");
+    __test_end();
+}
+
+#[test]
+fn t_match_literals_and_binding() {
+    __test_begin("match 字面量模式、负数字面量与变量绑定");
+    let code: i64 = classify(0);
+    base::assert_eq_i64(code, 100, "零");
+    base::assert_eq_i64(classify(-3), 200, "负数字面量");
+    base::assert_eq_i64(classify(5), 300, "正值");
+    base::assert_eq_i64(double_it(21), 42, "绑定模式");
+    base::assert_eq_str(flag_name(true).clone(), "开", "布尔字面量 true");
+    base::assert_eq_str(flag_name(false).clone(), "关", "布尔字面量 false");
+    base::assert_eq_i64(str_code("blue".clone()), 2, "字符串字面量 blue");
+    base::assert_eq_i64(str_code("other".clone()), 0, "字符串通配");
+    __test_end();
+}
+
+fn classify(x: i64) -> i64 {
+    return match x {
+        0 => 100,
+        -3 => 200,
+        _ => 300,
+    };
+}
+
+fn double_it(v: i64) -> i64 {
+    return match v {
+        n => n * 2,
+    };
+}
+
+fn flag_name(b: bool) -> str {
+    return match b {
+        true => "开",
+        false => "关",
+    };
+}
+
+fn str_code(s: str) -> i64 {
+    return match s {
+        "red" => 1,
+        "blue" => 2,
+        _ => 0,
+    };
+}
+

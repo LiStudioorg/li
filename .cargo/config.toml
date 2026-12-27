@@ -1,0 +1,3 @@
+[build]
+# 保持既有脚本硬编码的产物路径 compiler/bootstrap/target/release/li
+target-dir = "compiler/bootstrap/target"

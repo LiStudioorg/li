@@ -1,0 +1,5 @@
+[audit]
+package = "ai/nn"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "纯 li 数值代码，零 unsafe"

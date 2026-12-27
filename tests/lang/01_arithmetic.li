@@ -1,0 +1,66 @@
+// 语言特性测试：算术、位运算、移位、逻辑、比较、浮点与类型转换
+use core::base;
+
+#[test]
+fn t_arith_i64() {
+    __test_begin("算术运算");
+    base::assert_eq_i64(2 + 3 * 4, 14, "优先级");
+    base::assert_eq_i64((2 + 3) * 4, 20, "括号");
+    base::assert_eq_i64(17 / 5, 3, "整除向零取整");
+    base::assert_eq_i64((0 - 17) / 5, -3, "负数除法向零取整");
+    base::assert_eq_i64((0 - 17) % 5, -2, "负数取余符号随被除数");
+    base::assert_eq_i64(17 % 5, 2, "取余");
+    base::assert_eq_i64(-(-9), 9, "一元负号");
+    base::assert_eq_i64(-2 + 10, 8, "负数字面量");
+    base::assert_eq_i64(1 + 2 - 3 + 4 * 5, 20, "加减乘混合");
+    __test_end();
+}
+
+#[test]
+fn t_bits_and_logic() {
+    __test_begin("位运算与逻辑");
+    base::assert_eq_i64(12 & 10, 8, "按位与");
+    base::assert_eq_i64(12 | 10, 14, "按位或");
+    base::assert_eq_i64(12 ^ 10, 6, "按位异或");
+    base::assert_eq_i64(1 << 10, 1024, "左移");
+    base::assert_eq_i64(1024 >> 3, 128, "右移");
+    base::assert_eq_i64(-16 >> 2, -4, "算术右移负数");
+    base::assert_true(true && !false, "逻辑与");
+    base::assert_true(false || true, "逻辑或");
+    base::assert_true(3 < 4 && 4 <= 4 && 5 > 4 && 4 >= 4, "比较链");
+    base::assert_true(3 != 4, "不等");
+    base::assert_true(!(3 == 4), "相等取反");
+    // 短路求值：右侧不应被求值（除零会 panic）
+    base::assert_true(!(false && true), "短路与结果为假");
+    base::assert_true(true || false, "短路或结果为真");
+    __test_end();
+}
+
+#[test]
+fn t_float_and_cast() {
+    __test_begin("浮点与类型转换");
+    base::assert_near_f64(1.5 + 2.25, 3.75, 1e-12, "浮点加");
+    base::assert_near_f64(1.0 / 4.0, 0.25, 1e-12, "浮点除");
+    base::assert_near_f64(2.0 * -3.5, -7.0, 1e-12, "浮点乘负");
+    base::assert_near_f64(1.0 / 3.0 * 3.0, 1.0, 1e-12, "浮点精度");
+    base::assert_true(0.1 + 0.2 > 0.3, "浮点比较");
+    let i: i64 = 7;
+    let f: f64 = i as f64;
+    base::assert_near_f64(f / 2.0, 3.5, 1e-12, "i64 转 f64");
+    let back: i64 = 3.9 as i64;
+    base::assert_eq_i64(back, 3, "f64 转 i64 截断");
+    let neg: i64 = -3.9 as i64;
+    base::assert_eq_i64(neg, -3, "负浮点截断");
+    let mut x: i64 = 10;
+    x += 5;
+    x -= 3;
+    x *= 2;
+    x /= 4;
+    x %= 4;
+    base::assert_eq_i64(x, 2, "复合赋值 24→2");
+    let mut y: f64 = 1.5;
+    y += 0.5;
+    y *= 2.0;
+    base::assert_near_f64(y, 4.0, 1e-12, "浮点复合赋值");
+    __test_end();
+}

@@ -1,0 +1,20 @@
+# li 目标注册表条目：rockchip-npu-unknown-none
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "rockchip-npu-unknown-none"
+arch = "rockchip-npu"
+family = "npu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "rknn-model"
+abi = "rknpu"
+tier = "M4"
+implemented = false
+features = ["rknn", "int8"]
+std_profile = "npu-kernel"
+packaging = "rknn"
+signing = "none"
+description = "瑞芯微 Rockchip NPU（RKNN 模型）"
+
+[link]
+static = true

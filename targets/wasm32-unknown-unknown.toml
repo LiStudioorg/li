@@ -1,0 +1,20 @@
+# li 目标注册表条目：wasm32-unknown-unknown
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "wasm32-unknown-unknown"
+arch = "wasm32"
+family = "wasm"
+os = "unknown"
+pointer_width = 32
+endian = "little"
+object_format = "wasm"
+abi = "wasm32"
+tier = "M2"
+implemented = false
+features = ["simd128", "bulk-memory"]
+std_profile = "core"
+packaging = "wasm"
+signing = "none"
+description = "WebAssembly 32 位（浏览器/边缘沙箱）"
+
+[link]
+static = true

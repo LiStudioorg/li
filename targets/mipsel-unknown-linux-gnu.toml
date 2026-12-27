@@ -1,0 +1,20 @@
+# li 目标注册表条目：mipsel-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "mipsel-unknown-linux-gnu"
+arch = "mips"
+family = "cpu"
+os = "linux"
+pointer_width = 32
+endian = "little"
+object_format = "elf"
+abi = "o32"
+tier = "M4"
+implemented = false
+features = ["mips32r2"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "MIPS32 小端 Linux"
+
+[link]
+static = true

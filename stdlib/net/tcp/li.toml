@@ -1,0 +1,8 @@
+[package]
+name = "tcp"
+kind = "lib"
+version = "0.1.0"
+description = "li 官方网络库：TCP 连接/发送/接收/关闭（不安全系统调用封装）与地址解析"
+
+[deps]
+"core/base" = {}

@@ -1,0 +1,20 @@
+# li 目标注册表条目：ti-c6000-unknown-none
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "ti-c6000-unknown-none"
+arch = "ti-c6000"
+family = "dsp"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "c6000"
+tier = "M4"
+implemented = false
+features = ["c66x", "c7x"]
+std_profile = "dsp-kernel"
+packaging = "elf"
+signing = "none"
+description = "TI C6000 DSP 数字信号处理器"
+
+[link]
+static = true

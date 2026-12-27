@@ -1,0 +1,33 @@
+// platform/abi 单元测试
+
+use core::base;
+
+#[test]
+fn test_abi_constants() {
+    __test_begin("abi::constants");
+    base::assert_eq_i64(pointer_bits(), 64, "指针 64 位");
+    base::assert_eq_i64(pointer_bytes(), 8, "指针 8 字节");
+    base::assert_eq_bool(is_little_endian(), true, "小端");
+    base::assert_eq_i64(stack_alignment(), 16, "栈 16 字节对齐");
+    base::assert_eq_i64(page_size(), 16384, "页大小 16KiB");
+    base::assert_eq_str(abi_name(), "lp64-little-endian", "ABI 名称");
+    base::assert_eq_bool(abi_self_check(), true, "self_check");
+    __test_end();
+}
+
+#[test]
+fn test_alignment() {
+    __test_begin("abi::alignment");
+    base::assert_eq_bool(is_power_of_two(1), true, "1 是 2 的幂");
+    base::assert_eq_bool(is_power_of_two(64), true, "64 是 2 的幂");
+    base::assert_eq_bool(is_power_of_two(48), false, "48 不是 2 的幂");
+    base::assert_eq_bool(is_power_of_two(0), false, "0 不是 2 的幂");
+    base::assert_eq_bool(is_power_of_two(-8), false, "负数不是 2 的幂");
+    base::assert_eq_i64(align_up(0, 16), 0, "align_up(0,16)");
+    base::assert_eq_i64(align_up(1, 16), 16, "align_up(1,16)");
+    base::assert_eq_i64(align_up(16, 16), 16, "align_up(16,16)");
+    base::assert_eq_i64(align_up(17, 8), 24, "align_up(17,8)");
+    base::assert_eq_i64(align_down(31, 16), 16, "align_down(31,16)");
+    base::assert_eq_i64(align_down(16, 16), 16, "align_down(16,16)");
+    __test_end();
+}

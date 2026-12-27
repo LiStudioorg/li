@@ -1,0 +1,5 @@
+// 端到端：panic 语义（退出码 101，stderr 带 panic 信息）
+fn main() {
+    __println("panic 前输出");
+    __panic("e2e 预期陷阱");
+}

@@ -1,0 +1,9 @@
+# li 编译器公开不安全函数登记表（CI 门禁：公开 unsafe fn 必须在此登记为 approved）
+# 说明：
+#   - 键名为规范化符号 `模块路径::函数名`，例如 `sys::fs::raw_read`；
+#   - 状态值只有 "approved" 才会被语义分析器接受；
+#   - M1 官方库的所有 unsafe 系统调用均封装在“安全函数内部的 unsafe 块”中，
+#     没有对外暴露 pub unsafe fn，因此本表当前没有登记项（[entries] 为空表）。
+#   - 任何新增 `pub unsafe fn` 而未在此登记，编译将直接报错：
+#       “公开不安全函数 `...` 未在 audit/unsafe_registry.toml 登记”。
+[entries]

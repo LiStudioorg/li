@@ -1,0 +1,53 @@
+// core/base 单元测试：断言函数与整数/字符串辅助函数
+
+#[test]
+fn test_int_helpers() {
+    __test_begin("base::min_max_abs");
+    assert_eq_i64(min_i64(3, 5), 3, "min");
+    assert_eq_i64(max_i64(3, 5), 5, "max");
+    assert_eq_i64(abs_i64(-9), 9, "abs 负数");
+    assert_eq_i64(abs_i64(9), 9, "abs 正数");
+    assert_eq_i64(clamp_i64(12, 0, 10), 10, "clamp 上界");
+    assert_eq_i64(clamp_i64(-3, 0, 10), 0, "clamp 下界");
+    assert_eq_i64(clamp_i64(7, 0, 10), 7, "clamp 区间内");
+    __test_end();
+}
+
+#[test]
+fn test_pow_gcd() {
+    __test_begin("base::pow_gcd");
+    assert_eq_i64(pow_i64(2, 10), 1024, "2^10");
+    assert_eq_i64(pow_i64(3, 0), 1, "3^0");
+    assert_eq_i64(pow_i64(5, 3), 125, "5^3");
+    assert_eq_i64(gcd_i64(48, 18), 6, "gcd(48,18)");
+    assert_eq_i64(gcd_i64(-12, 8), 4, "gcd(-12,8)");
+    assert_eq_i64(gcd_i64(7, 0), 7, "gcd(7,0)");
+    __test_end();
+}
+
+#[test]
+fn test_str_helpers() {
+    __test_begin("base::str_helpers");
+    assert_eq_bool(str_starts_with("li-language", "li-"), true, "前缀命中");
+    assert_eq_bool(str_starts_with("li-language", "lang"), false, "前缀未命中");
+    assert_eq_bool(str_ends_with("li-language", "age"), true, "后缀命中");
+    assert_eq_bool(str_ends_with("li", "long"), false, "后缀过长");
+    assert_eq_i64(parse_i64("12345"), 12345, "解析正整数");
+    assert_eq_i64(parse_i64("-678"), -678, "解析负整数");
+    assert_eq_i64(parse_i64("12a"), -1, "非法字符");
+    assert_eq_i64(parse_i64(""), -1, "空串");
+    assert_eq_i64(parse_i64("-"), -1, "只有负号");
+    assert_eq_bool(is_digit_char("7"), true, "数字字符");
+    assert_eq_bool(is_digit_char("a"), false, "非数字字符");
+    assert_eq_bool(is_digit_char("77"), false, "多字符不是数字字符");
+    assert_eq_str("你好" + "li", "你好li", "字符串拼接");
+    __test_end();
+}
+
+#[test]
+fn test_float_assert() {
+    __test_begin("base::float_assert");
+    assert_near_f64(0.1 + 0.2, 0.3, 0.0000001, "0.1+0.2≈0.3");
+    assert_near_f64(1.0 / 3.0, 0.3333333, 0.000001, "1/3");
+    __test_end();
+}

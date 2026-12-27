@@ -1,0 +1,20 @@
+# li 目标注册表条目：riscv32imac-unknown-zephyr
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "riscv32imac-unknown-zephyr"
+arch = "riscv32"
+family = "cpu"
+os = "zephyr"
+pointer_width = 32
+endian = "little"
+object_format = "elf"
+abi = "ilp32"
+tier = "M3"
+implemented = false
+features = ["rv32imac"]
+std_profile = "no_std"
+packaging = "bin"
+signing = "none"
+description = "Zephyr RTOS 嵌入式端点（RISC-V 32，无 std）"
+
+[link]
+static = true

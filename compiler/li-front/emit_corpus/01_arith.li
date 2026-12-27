@@ -1,0 +1,16 @@
+fn mix(a: i64, b: i64) -> i64 {
+    let mut r: i64 = a * 3 + b;
+    r += 10;
+    r -= 2;
+    r *= 2;
+    r /= 4;
+    r %= 97;
+    return r + (-b);
+}
+
+fn main() {
+    let x: i64 = mix(7, 5);
+    __println_i64(x);
+    __print(__str_from_i64(x));
+    __print("\n");
+}

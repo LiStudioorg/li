@@ -1,0 +1,20 @@
+# li 目标注册表条目：pic-unknown-none
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "pic-unknown-none"
+arch = "pic"
+family = "cpu"
+os = "none"
+pointer_width = 16
+endian = "little"
+object_format = "intel-hex"
+abi = "pic14"
+tier = "M4"
+implemented = false
+features = ["pic14", "pic16"]
+std_profile = "baremetal"
+packaging = "hex"
+signing = "none"
+description = "PIC 微控制器（裸机，哈佛架构）"
+
+[link]
+static = true

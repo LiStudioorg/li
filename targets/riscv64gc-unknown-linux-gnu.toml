@@ -1,0 +1,20 @@
+# li 目标注册表条目：riscv64gc-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "riscv64gc-unknown-linux-gnu"
+arch = "riscv64"
+family = "cpu"
+os = "linux"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "lp64d"
+tier = "M2"
+implemented = false
+features = ["rv64gc", "f", "d", "lp64"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "RISC-V 64 Linux（GC 扩展）"
+
+[link]
+static = true

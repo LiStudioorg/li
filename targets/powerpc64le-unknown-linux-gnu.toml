@@ -1,0 +1,20 @@
+# li 目标注册表条目：powerpc64le-unknown-linux-gnu
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "powerpc64le-unknown-linux-gnu"
+arch = "powerpc64"
+family = "cpu"
+os = "linux"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "ppc64le"
+tier = "M3"
+implemented = false
+features = ["vsx", "altivec", "lp64"]
+std_profile = "hosted"
+packaging = "tar.gz"
+signing = "none"
+description = "PowerPC64 小端 Linux（POWER8+）"
+
+[link]
+static = true

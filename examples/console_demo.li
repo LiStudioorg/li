@@ -1,0 +1,15 @@
+// 控制台库端到端示例：输出固定内容供脚本比对
+use io::console;
+
+fn main() {
+    console::println_bool(true);
+    console::println_bool(false);
+    console::println_i64(-42);
+    console::println_f64(2.5);
+    console::println_kv("语言", "li");
+    console::println_kv_i64("阶段", 1);
+    console::println(console::banner("=", 10));
+    let a: [i64] = [1, 2, 3];
+    console::println_i64_array(&a, ",");
+    console::println("完整输出校验");
+}

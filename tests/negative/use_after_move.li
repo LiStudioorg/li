@@ -1,0 +1,7 @@
+// 负例：变量移动后再次使用
+fn main() {
+    let s: str = "所有权";
+    let t: str = s;
+    __println(s);
+    __println(t);
+}

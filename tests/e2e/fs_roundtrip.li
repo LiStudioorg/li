@@ -1,0 +1,25 @@
+// 端到端：文件系统读写（在 build/.e2e_fs.txt 上写入并读回校验）
+use sys::fs;
+use sys::process;
+
+fn main() {
+    let path: str = "build/.e2e_fs.txt";
+    let payload: str = "第一行\nsecond line\n第三行\n";
+    let w: i64 = fs::write_text(path.clone(), payload.clone());
+    if w < 0 {
+        __println("写入失败");
+        process::exit(3);
+    }
+    let text: str = fs::read_text(path.clone());
+    if text.clone() == payload {
+        __println("fs 回读一致");
+    } else {
+        __println("fs 回读不一致");
+        process::exit(4);
+    }
+    let lines: i64 = fs::count_lines(text.clone());
+    __println_i64(lines);
+    __println_i64(fs::read_i64_or("build/.e2e_missing.txt", 99));
+    __println_i64(fs::write_line("build/.e2e_line.txt", "abc"));
+    __println(fs::read_text("build/.e2e_line.txt"));
+}

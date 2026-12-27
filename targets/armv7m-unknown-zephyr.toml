@@ -1,0 +1,20 @@
+# li 目标注册表条目：armv7m-unknown-zephyr
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "armv7m-unknown-zephyr"
+arch = "arm"
+family = "cpu"
+os = "zephyr"
+pointer_width = 32
+endian = "little"
+object_format = "elf"
+abi = "arm-none-eabi"
+tier = "M3"
+implemented = false
+features = ["thumb2"]
+std_profile = "no_std"
+packaging = "bin"
+signing = "none"
+description = "Zephyr RTOS 嵌入式端点（Cortex-M，无 std）"
+
+[link]
+static = true

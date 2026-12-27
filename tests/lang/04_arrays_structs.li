@@ -1,0 +1,78 @@
+// 语言特性测试：数组、结构体、嵌套字段、方法接收者 &self/&结构体参数
+use core::base;
+
+struct Point {
+    x: i64,
+    y: i64,
+}
+
+struct Line {
+    from: Point,
+    to: Point,
+    name: str,
+}
+
+fn manhattan(p: &Point) -> i64 {
+    let ax: i64 = if p.x < 0 { 0 - p.x } else { p.x };
+    let ay: i64 = if p.y < 0 { 0 - p.y } else { p.y };
+    return ax + ay;
+}
+
+fn sum_slice(xs: &[i64]) -> i64 {
+    let mut s: i64 = 0;
+    let mut i: i64 = 0;
+    while i < xs.len() {
+        s = s + xs[i];
+        i = i + 1;
+    }
+    return s;
+}
+
+#[test]
+fn t_struct_basics() {
+    __test_begin("结构体与方法");
+    let p = Point { x: 3, y: -4 };
+    base::assert_eq_i64(p.x, 3, "字段读取");
+    base::assert_eq_i64(manhattan(&p), 7, "结构体借用参数");
+    let mut q = Point { x: 1, y: 2 };
+    q.x = q.x + 10;
+    q.y = 5;
+    base::assert_eq_i64(q.x, 11, "可变局部结构体字段写");
+    base::assert_eq_i64(q.y, 5, "可变局部结构体字段写 y");
+    let l = Line { from: Point { x: 3, y: -4 }, to: Point { x: 11, y: 5 }, name: "对角线" };
+    base::assert_eq_i64(l.from.y, -4, "嵌套字段读取");
+    base::assert_eq_i64(l.to.x, 11, "嵌套字段读取 2");
+    base::assert_eq_str(l.name.clone(), "对角线", "结构体字符串字段");
+    // 结构体借用传给函数
+    base::assert_eq_i64(manhattan(&l.to), 16, "字段借用传递给函数");
+    __test_end();
+}
+
+#[test]
+fn t_array_basics() {
+    __test_begin("数组操作");
+    let mut a: [i64] = [1, 2, 3];
+    a.push(4);
+    a.set(0, 10);
+    base::assert_eq_i64(a.len(), 4, "push 后长度");
+    base::assert_eq_i64(a.get(0), 10, "set 后 get");
+    base::assert_eq_i64(a.get(3), 4, "尾部元素");
+    let popped: i64 = a.pop();
+    base::assert_eq_i64(popped, 4, "pop 返回值");
+    base::assert_eq_i64(a.len(), 3, "pop 后长度");
+    base::assert_eq_i64(sum_slice(&a), 15, "借用切片求和 10+2+3");
+    let b = a.clone();
+    base::assert_eq_i64(b.len(), 3, "克隆数组长度");
+    base::assert_eq_i64(b[1], 2, "索引语法");
+    let empty: [i64] = [0];
+    let mut e2 = empty;
+    e2.pop();
+    base::assert_true(e2.is_empty(), "pop 成空数组");
+    let names: [str] = ["甲", "乙"];
+    base::assert_eq_str(names.get(1).clone(), "乙", "字符串数组 get");
+    let flags: [bool] = [true, false, true];
+    base::assert_true(flags.get(2), "布尔数组 get");
+    let fs: [f64] = [0.5, 1.5, 2.5];
+    base::assert_near_f64(fs.get(2), 2.5, 1e-12, "浮点数组 get");
+    __test_end();
+}

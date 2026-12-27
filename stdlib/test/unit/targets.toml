@@ -1,0 +1,7 @@
+# test/unit 目标裁剪配置：发布构建（非测试构建）默认不打包测试库
+[prune]
+profile = "test-only"
+keep_all = true
+drop_on = ["release-profile"]
+unsupported = []
+notes = "仅测试构建启用；发布产物不链接本库"

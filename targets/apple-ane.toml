@@ -1,0 +1,20 @@
+# li 目标注册表条目：apple-ane
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "apple-ane"
+arch = "apple-ane"
+family = "npu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "ane-model"
+abi = "ane"
+tier = "M4"
+implemented = false
+features = ["neural-engine"]
+std_profile = "npu-kernel"
+packaging = "mlmodelc"
+signing = "codesign"
+description = "Apple Neural Engine（ANE 神经网络加速器）"
+
+[link]
+static = true

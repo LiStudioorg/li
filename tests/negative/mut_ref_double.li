@@ -1,0 +1,9 @@
+// 负例：同一变量不能同时存在两个可变借用（M2）
+fn main() {
+    let mut a: i64 = 1;
+    let r1 = &mut a;
+    let r2 = &mut a;
+    *r1 = 2;
+    *r2 = 3;
+    __println_i64(a);
+}

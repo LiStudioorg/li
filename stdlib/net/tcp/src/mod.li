@@ -1,0 +1,110 @@
+// =====================================================================
+// li 官方库 · net/tcp（TCP 网络库）
+// 职责：TCP 客户端连接、发送、接收、关闭，以及 "host:port" 地址解析。
+// 不安全边界：4 个底层调用（__tcp_*）都是宿主网络系统调用，分别封装在带
+//   id/reason/invariant 的 unsafe 块内；对外暴露安全函数。
+// 错误约定：connect 失败返回 -1；send 返回发送字节数或 -1；recv 失败返回空串；
+//           close 返回 0 或 -1。
+// =====================================================================
+use core::base;
+
+/// 解析结果：host、port（失败为 -1）、valid。
+pub struct HostPort {
+    host: str,
+    port: i64,
+    valid: bool,
+}
+
+/// 解析 "host:port"（以最后一个 ':' 分隔；port 必须为 0..65535 的十进制数）。
+pub fn parse_host_port(s: str) -> HostPort {
+    let n: i64 = s.len();
+    let mut idx: i64 = -1;
+    let mut i: i64 = n - 1;
+    while i >= 0 {
+        if s.slice(i, i + 1) == ":" {
+            idx = i;
+            break;
+        }
+        i = i - 1;
+    }
+    if idx <= 0 || idx >= n - 1 {
+        return HostPort { host: s.clone(), port: -1, valid: false };
+    }
+    let host: str = s.slice(0, idx);
+    let port_s: str = s.slice(idx + 1, n);
+    let mut port: i64 = 0;
+    let mut ok: bool = true;
+    let mut j: i64 = 0;
+    while j < port_s.len() {
+        let b: i64 = port_s.byte_at(j);
+        if b < 48 || b > 57 {
+            ok = false;
+        } else {
+            port = port * 10 + (b - 48);
+        }
+        j = j + 1;
+    }
+    let valid: bool = ok && port <= 65535 && port_s.len() > 0;
+    let mut out_port: i64 = port;
+    if !valid {
+        out_port = -1;
+    }
+    return HostPort { host: host, port: out_port, valid: valid };
+}
+
+/// 连接 host:port；返回连接句柄（>= 0）或 -1。
+pub fn connect(host: str, port: i64) -> i64 {
+    let mut conn: i64 = -1;
+    unsafe(id = "net.tcp.connect", reason = "建立 TCP 连接必须发起网络系统调用", invariant = "成功返回非负句柄并登记到 VM 连接表；失败返回 -1，不产生半开连接") {
+        conn = __tcp_connect(host, port);
+    }
+    return conn;
+}
+
+/// 发送字符串（UTF-8 字节）；返回发送字节数或 -1。
+pub fn send(conn: i64, data: str) -> i64 {
+    let mut n: i64 = -1;
+    unsafe(id = "net.tcp.send", reason = "向套接字写数据必须发起网络系统调用", invariant = "仅作用于已连接句柄；失败返回 -1 不 panic") {
+        n = __tcp_send(conn, data);
+    }
+    return n;
+}
+
+/// 最多接收 max_bytes 字节并转为 UTF-8 字符串；失败或对端关闭返回空串。
+pub fn recv(conn: i64, max_bytes: i64) -> str {
+    let mut data: str = "";
+    unsafe(id = "net.tcp.recv", reason = "从套接字读数据必须发起网络系统调用", invariant = "读到至多 max_bytes 字节；失败返回空串") {
+        data = __tcp_recv(conn, max_bytes);
+    }
+    return data;
+}
+
+/// 关闭连接；成功返回 0。
+pub fn close(conn: i64) -> i64 {
+    let mut rc: i64 = -1;
+    unsafe(id = "net.tcp.close", reason = "关闭套接字必须发起网络系统调用", invariant = "句柄从 VM 连接表移除；重复关闭返回 -1") {
+        rc = __tcp_close(conn);
+    }
+    return rc;
+}
+
+/// 一次性请求-响应：连接 → 发送 → 接收 → 关闭，返回响应文本；连接失败返回空串。
+pub fn request_once(host: str, port: i64, payload: str, max_bytes: i64) -> str {
+    let conn: i64 = connect(host, port);
+    if conn < 0 {
+        return "";
+    }
+    let sent: i64 = send(conn, payload);
+    if sent < 0 {
+        close(conn);
+        return "";
+    }
+    let resp: str = recv(conn, max_bytes);
+    close(conn);
+    return resp;
+}
+
+/// 让 base 依赖被实际使用。
+pub fn tcp_self_check() -> bool {
+    return base::min_i64(4, 9) == 4;
+}

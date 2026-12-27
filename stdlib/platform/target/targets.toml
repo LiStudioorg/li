@@ -1,0 +1,7 @@
+# platform/target 目标裁剪配置：每个目标仅保留匹配当前 target_os/target_arch 的 cfg 变体
+[prune]
+profile = "cfg-conditional"
+keep_all = true
+drop_on = []
+unsupported = []
+notes = "由 #[cfg(target_os/target_arch)] 在编译期裁剪；未注册 os/arch 的目标需补充 cfg 分支"

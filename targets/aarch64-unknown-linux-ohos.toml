@@ -1,0 +1,20 @@
+# li 目标注册表条目：aarch64-unknown-linux-ohos
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "aarch64-unknown-linux-ohos"
+arch = "aarch64"
+family = "cpu"
+os = "openharmony"
+pointer_width = 64
+endian = "little"
+object_format = "elf"
+abi = "ohos-arm64"
+tier = "M3"
+implemented = false
+features = ["neon", "lp64"]
+std_profile = "hosted"
+packaging = "happ"
+signing = "huawei-profile"
+description = "鸿蒙 OpenHarmony / HarmonyOS NEXT 端点（arm64-v8a）"
+
+[link]
+static = true

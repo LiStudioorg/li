@@ -1,0 +1,5 @@
+[audit]
+package = "platform/target"
+unsafe_blocks = 0
+policy = "forbid"
+notes = "条件编译查询与字符串规范化，零 unsafe"

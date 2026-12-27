@@ -1,0 +1,1988 @@
+// =====================================================================
+// li 自举前端 · 语法分析器（M3.2，单值状态打包版）
+// 设计：li 当前子集不允许函数形参可变/多返回值，因此解析状态与产物打包进单个 str：
+//   res = body + "\x01" + state
+//   - 成功 state = "ok" + 8位十六进制位置 + 1位 allow 开关（11 字符）；
+//   - 失败 state = "er" + 8位十六进制行号 + 8位十六进制列号（18 字符），body 为错误信息；
+//   - 成功时 body 为规范化 AST 片段（多子节点直接拼接；列表 body 带 "数量\x02内容" 前缀）。
+// 语法规则、错误文本与行号归属逐一对应种子 compiler/bootstrap/src/parser.rs，
+// 产物与种子 `li ast`（astdump.rs）逐字节一致。
+// =====================================================================
+
+// ---------------------------------------------------------------------
+// 十六进制与状态打包
+// ---------------------------------------------------------------------
+fn hexd(d: i64) -> str {
+    return __str_slice("0123456789abcdef", d, d + 1);
+}
+
+fn hex8(v: i64) -> str {
+    let mut out: str = "";
+    let mut i: i64 = 7;
+    while i >= 0 {
+        let sh: i64 = i * 4;
+        let d: i64 = (v >> sh) & 15;
+        out = out + hexd(d);
+        i = i - 1;
+    }
+    return out;
+}
+
+fn unhex(ch: i64) -> i64 {
+    if ch >= 48 && ch <= 57 { return ch - 48; }
+    if ch >= 97 && ch <= 102 { return ch - 87; }
+    return 0;
+}
+
+fn parse_hex8(s: str, start: i64) -> i64 {
+    let mut v: i64 = 0;
+    let mut i: i64 = 0;
+    while i < 8 {
+        let c: i64 = __str_byte(__str_slice(s.clone(), start + i, start + i + 1), 0);
+        v = v * 16 + unhex(c);
+        i = i + 1;
+    }
+    return v;
+}
+
+fn sok(pos: i64, allow: bool) -> str {
+    if allow {
+        return "ok" + hex8(pos) + "1";
+    }
+    return "ok" + hex8(pos) + "0";
+}
+
+fn serr(line: i64, col: i64) -> str {
+    return "er" + hex8(line) + hex8(col);
+}
+
+fn st_is_err(st: str) -> bool {
+    return __str_slice(st.clone(), 0, 2) == "er";
+}
+
+fn st_pos(st: str) -> i64 {
+    return parse_hex8(st.clone(), 2);
+}
+
+fn st_allow(st: str) -> bool {
+    return __str_slice(st.clone(), 10, 11) == "1";
+}
+
+fn st_line(st: str) -> i64 {
+    return parse_hex8(st.clone(), 2);
+}
+
+fn st_col(st: str) -> i64 {
+    return parse_hex8(st.clone(), 10);
+}
+
+fn pack(body: str, st: str) -> str {
+    return body + "\x01" + st.clone();
+}
+
+fn pack_ok(body: str, pos: i64, allow: bool) -> str {
+    return body + "\x01" + sok(pos, allow);
+}
+
+fn res_st(r: str) -> str {
+    let n: i64 = r.len();
+    if n >= 11 && __str_slice(r.clone(), n - 11, n - 9) == "ok" {
+        return __str_slice(r.clone(), n - 11, n);
+    }
+    if n >= 18 {
+        return __str_slice(r.clone(), n - 18, n);
+    }
+    return r.clone();
+}
+
+fn res_body(r: str) -> str {
+    let n: i64 = r.len();
+    if n >= 11 && __str_slice(r.clone(), n - 11, n - 9) == "ok" {
+        if n == 11 { return ""; }
+        return __str_slice(r.clone(), 0, n - 12);
+    }
+    if n >= 18 {
+        if n == 18 { return ""; }
+        return __str_slice(r.clone(), 0, n - 19);
+    }
+    return "";
+}
+
+pub fn result_to_text(r: str) -> str {
+    // 供 CLI 使用：成功返回体；失败返回 "语法错误 行:列: 信息"
+    let st: str = res_st(r.clone());
+    if st_is_err(st.clone()) {
+        return "语法错误 " + __str_from_i64(st_line(st.clone())) + ":" + __str_from_i64(st_col(st.clone())) + ": " + res_body(r.clone());
+    }
+    return res_body(r.clone());
+}
+
+pub fn result_failed(r: str) -> bool {
+    return st_is_err(res_st(r.clone()));
+}
+
+fn e_here(toks: &[lexer::Tok], st: str, msg: str) -> str {
+    let pos: i64 = st_pos(st.clone());
+    return pack(msg, serr(toks[pos].line, toks[pos].col));
+}
+
+// ---------------------------------------------------------------------
+// 记号访问
+// ---------------------------------------------------------------------
+fn tk_kind(toks: &[lexer::Tok], st: str) -> str {
+    return toks[st_pos(st)].kind.clone();
+}
+fn tk_line(toks: &[lexer::Tok], st: str) -> i64 {
+    return toks[st_pos(st)].line;
+}
+fn tk_val(toks: &[lexer::Tok], st: str) -> str {
+    return toks[st_pos(st)].val.clone();
+}
+fn tk_iv(toks: &[lexer::Tok], st: str) -> i64 {
+    return toks[st_pos(st)].iv;
+}
+fn pk_kind(toks: &[lexer::Tok], st: str, off: i64) -> str {
+    let mut i: i64 = st_pos(st) + off;
+    let last: i64 = toks.len() - 1;
+    if i > last { i = last; }
+    return toks[i].kind.clone();
+}
+fn pk_is_ident(toks: &[lexer::Tok], st: str, off: i64, name: str) -> bool {
+    let mut i: i64 = st_pos(st) + off;
+    let last: i64 = toks.len() - 1;
+    if i > last { i = last; }
+    if toks[i].kind.clone() != "ident" { return false; }
+    return toks[i].val.clone() == name;
+}
+
+fn adv(toks: &[lexer::Tok], st: str) -> str {
+    let pos: i64 = st_pos(st.clone());
+    let last: i64 = toks.len() - 1;
+    if pos < last {
+        return sok(pos + 1, st_allow(st.clone()));
+    }
+    return st;
+}
+
+fn expect(toks: &[lexer::Tok], st: str, want: str, what: str) -> str {
+    if tk_kind(toks, st.clone()) == want {
+        return pack("", adv(toks, st));
+    }
+    let msg: str = "期望 " + what.clone() + "，实际遇到 " + tok_dbg(toks, st.clone());
+    return e_here(toks, st, msg);
+}
+
+fn eat(toks: &[lexer::Tok], st: str, want: str) -> str {
+    if tk_kind(toks, st.clone()) == want {
+        return pack("1", adv(toks, st));
+    }
+    return pack_ok("0", st_pos(st.clone()), st_allow(st.clone()));
+}
+
+fn expect_ident(toks: &[lexer::Tok], st: str) -> str {
+    if tk_kind(toks, st.clone()) == "ident" {
+        let nm: str = tk_val(toks, st.clone());
+        return pack(nm, adv(toks, st));
+    }
+    let msg: str = "期望标识符，实际遇到 " + tok_dbg(toks, st.clone());
+    return e_here(toks, st, msg);
+}
+
+// ---------------------------------------------------------------------
+// 文本转义与记号调试名
+// ---------------------------------------------------------------------
+fn dump_esc(s: str) -> str {
+    let n: i64 = s.len();
+    let mut out: str = "";
+    let mut i: i64 = 0;
+    while i < n {
+        let c: str = __str_slice(s.clone(), i, i + 1);
+        let clen: i64 = c.len();
+        let b: i64 = __str_byte(c.clone(), 0);
+        if clen == 1 && b == 92 {
+            out = out + "\\\\";
+        } else if clen == 1 && b == 34 {
+            out = out + "\\\"";
+        } else if clen == 1 && b == 10 {
+            out = out + "\\n";
+        } else if clen == 1 && b == 9 {
+            out = out + "\\t";
+        } else if clen == 1 && b == 13 {
+            out = out + "\\r";
+        } else if clen == 1 && b == 0 {
+            out = out + "\\0";
+        } else if clen == 1 && b < 0x20 {
+            out = out + "\\x" + hexd(b / 16) + hexd(b - (b / 16) * 16);
+        } else {
+            out = out + c;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn dbg_esc(s: str) -> str {
+    let n: i64 = s.len();
+    let mut out: str = "";
+    let mut i: i64 = 0;
+    while i < n {
+        let c: str = __str_slice(s.clone(), i, i + 1);
+        let clen: i64 = c.len();
+        let b: i64 = __str_byte(c.clone(), 0);
+        if clen == 1 && b == 92 {
+            out = out + "\\\\";
+        } else if clen == 1 && b == 34 {
+            out = out + "\\\"";
+        } else if clen == 1 && b == 10 {
+            out = out + "\\n";
+        } else if clen == 1 && b == 9 {
+            out = out + "\\t";
+        } else if clen == 1 && b == 13 {
+            out = out + "\\r";
+        } else if clen == 1 && b == 0 {
+            out = out + "\\0";
+        } else if clen == 1 && b < 0x20 {
+            out = out + "\\u{" + hexd(b / 16) + hexd(b - (b / 16) * 16) + "}";
+        } else {
+            out = out + c;
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn dbg_kw_name(kind: str) -> str {
+    if kind.clone() == "fn" { return "Fn"; }
+    if kind.clone() == "let" { return "Let"; }
+    if kind.clone() == "mut" { return "Mut"; }
+    if kind.clone() == "if" { return "If"; }
+    if kind.clone() == "else" { return "Else"; }
+    if kind.clone() == "while" { return "While"; }
+    if kind.clone() == "loop" { return "Loop"; }
+    if kind.clone() == "for" { return "For"; }
+    if kind.clone() == "in" { return "In"; }
+    if kind.clone() == "return" { return "Return"; }
+    if kind.clone() == "break" { return "Break"; }
+    if kind.clone() == "continue" { return "Continue"; }
+    if kind.clone() == "true" { return "True"; }
+    if kind.clone() == "false" { return "False"; }
+    if kind.clone() == "struct" { return "Struct"; }
+    if kind.clone() == "pub" { return "Pub"; }
+    if kind.clone() == "mod" { return "Mod"; }
+    if kind.clone() == "use" { return "Use"; }
+    if kind.clone() == "const" { return "Const"; }
+    if kind.clone() == "unsafe" { return "Unsafe"; }
+    if kind.clone() == "as" { return "As"; }
+    if kind.clone() == "enum" { return "Enum"; }
+    if kind.clone() == "match" { return "Match"; }
+    if kind.clone() == "impl" { return "Impl"; }
+    if kind.clone() == "lparen" { return "LParen"; }
+    if kind.clone() == "rparen" { return "RParen"; }
+    if kind.clone() == "lbrace" { return "LBrace"; }
+    if kind.clone() == "rbrace" { return "RBrace"; }
+    if kind.clone() == "lbracket" { return "LBracket"; }
+    if kind.clone() == "rbracket" { return "RBracket"; }
+    if kind.clone() == "comma" { return "Comma"; }
+    if kind.clone() == "semi" { return "Semi"; }
+    if kind.clone() == "colon" { return "Colon"; }
+    if kind.clone() == "coloncolon" { return "ColonColon"; }
+    if kind.clone() == "arrow" { return "Arrow"; }
+    if kind.clone() == "fatarrow" { return "FatArrow"; }
+    if kind.clone() == "dot" { return "Dot"; }
+    if kind.clone() == "dotdot" { return "DotDot"; }
+    if kind.clone() == "plus" { return "Plus"; }
+    if kind.clone() == "minus" { return "Minus"; }
+    if kind.clone() == "star" { return "Star"; }
+    if kind.clone() == "slash" { return "Slash"; }
+    if kind.clone() == "percent" { return "Percent"; }
+    if kind.clone() == "eq" { return "Eq"; }
+    if kind.clone() == "eqeq" { return "EqEq"; }
+    if kind.clone() == "ne" { return "Ne"; }
+    if kind.clone() == "lt" { return "Lt"; }
+    if kind.clone() == "le" { return "Le"; }
+    if kind.clone() == "gt" { return "Gt"; }
+    if kind.clone() == "ge" { return "Ge"; }
+    if kind.clone() == "andand" { return "AndAnd"; }
+    if kind.clone() == "oror" { return "OrOr"; }
+    if kind.clone() == "bang" { return "Bang"; }
+    if kind.clone() == "amp" { return "Amp"; }
+    if kind.clone() == "pipe" { return "Pipe"; }
+    if kind.clone() == "caret" { return "Caret"; }
+    if kind.clone() == "shl" { return "Shl"; }
+    if kind.clone() == "shr" { return "Shr"; }
+    if kind.clone() == "pluseq" { return "PlusEq"; }
+    if kind.clone() == "minuseq" { return "MinusEq"; }
+    if kind.clone() == "stareq" { return "StarEq"; }
+    if kind.clone() == "slasheq" { return "SlashEq"; }
+    if kind.clone() == "percenteq" { return "PercentEq"; }
+    if kind.clone() == "hash" { return "Hash"; }
+    if kind.clone() == "eof" { return "Eof"; }
+    return kind;
+}
+
+fn tok_dbg(toks: &[lexer::Tok], st: str) -> str {
+    let kind: str = tk_kind(toks, st.clone());
+    if kind.clone() == "ident" {
+        return "Ident(\"" + dbg_esc(tk_val(toks, st.clone())) + "\")";
+    }
+    if kind.clone() == "int" {
+        return "Int(" + __str_from_i64(tk_iv(toks, st.clone())) + ")";
+    }
+    if kind.clone() == "str" {
+        return "Str(\"" + dbg_esc(tk_val(toks, st.clone())) + "\")";
+    }
+    if kind.clone() == "float" {
+        return "Float(0.0)";
+    }
+    return dbg_kw_name(kind);
+}
+
+// ---------------------------------------------------------------------
+// 片段拼接与列表编码
+// ---------------------------------------------------------------------
+fn mk_list(count: i64, items: str) -> str {
+    return __str_from_i64(count) + "\x02" + items;
+}
+
+fn list_count(body: str) -> i64 {
+    let n: i64 = body.len();
+    let mut i: i64 = 0;
+    let mut v: i64 = 0;
+    let mut done: bool = false;
+    while i < n && !done {
+        let b: i64 = __str_byte(__str_slice(body.clone(), i, i + 1), 0);
+        if b >= 48 && b <= 57 {
+            v = v * 10 + (b - 48);
+            i = i + 1;
+        } else {
+            done = true;
+        }
+    }
+    return v;
+}
+
+fn list_items(body: str) -> str {
+    let n: i64 = body.len();
+    let mut i: i64 = 0;
+    let mut found: bool = false;
+    while i < n && !found {
+        let b: i64 = __str_byte(__str_slice(body.clone(), i, i + 1), 0);
+        if b == 2 {
+            found = true;
+        } else {
+            i = i + 1;
+        }
+    }
+    return __str_slice(body.clone(), i + 1, n);
+}
+
+fn indent(s: str) -> str {
+    let n: i64 = s.len();
+    let mut out: str = "  ";
+    let mut i: i64 = 0;
+    while i < n {
+        let c: str = __str_slice(s.clone(), i, i + 1);
+        out = out + c.clone();
+        if c.clone() == "\n" && i + 1 < n {
+            out = out + "  ";
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn leaf(h: str) -> str {
+    return h + "\n";
+}
+
+fn wrap(h: str, kids: str) -> str {
+    if kids.len() == 0 {
+        return h + "\n";
+    }
+    return h + "\n" + indent(kids.clone());
+}
+
+fn h_s(h: str, k: str, v: str) -> str {
+    return h + " " + k + "=" + v;
+}
+fn h_i(h: str, k: str, v: i64) -> str {
+    return h + " " + k + "=" + __str_from_i64(v);
+}
+fn h_b(h: str, k: str, v: bool) -> str {
+    if v {
+        return h + " " + k + "=1";
+    }
+    return h + " " + k + "=0";
+}
+fn h_e(h: str, k: str, v: str) -> str {
+    return h + " " + k + "=" + dump_esc(v);
+}
+
+// ---------------------------------------------------------------------
+// 程序与项
+// ---------------------------------------------------------------------
+pub fn parse_program(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let mut items: str = "";
+    while tk_kind(toks, st.clone()) != "eof" {
+        let ar: str = parse_attrs(toks, st.clone());
+        st = res_st(ar.clone());
+        if st_is_err(st.clone()) { return ar.clone(); }
+        let abody: str = res_body(ar.clone());
+        let nattrs: i64 = list_count(abody.clone());
+        let attrs: str = list_items(abody.clone());
+
+        let mut is_pub: bool = false;
+        let ep: str = eat(toks, st.clone(), "pub");
+        st = res_st(ep.clone());
+        if res_body(ep.clone()) == "1" { is_pub = true; }
+
+        let mut is_unsafe: bool = false;
+        if tk_kind(toks, st.clone()) == "unsafe" && pk_kind(toks, st.clone(), 1) == "fn" {
+            st = adv(toks, st.clone());
+            is_unsafe = true;
+        }
+
+        let kk: str = tk_kind(toks, st.clone());
+        let mut one: str = "";
+        if kk.clone() == "fn" {
+            one = parse_fn(toks, st.clone(), attrs.clone(), nattrs, is_pub, is_unsafe);
+        } else if kk.clone() == "struct" {
+            if nattrs > 0 { return e_here(toks, st.clone(), "结构体不支持属性"); }
+            one = parse_struct(toks, st.clone(), is_pub);
+        } else if kk.clone() == "use" {
+            if is_pub { return e_here(toks, st.clone(), "use 声明不支持 pub"); }
+            one = parse_use(toks, st.clone());
+        } else if kk.clone() == "mod" {
+            if is_pub { return e_here(toks, st.clone(), "mod 声明不支持 pub"); }
+            one = parse_mod(toks, st.clone());
+        } else if kk.clone() == "const" {
+            if nattrs > 0 { return e_here(toks, st.clone(), "常量声明不支持属性"); }
+            if is_unsafe { return e_here(toks, st.clone(), "常量声明不支持 unsafe"); }
+            one = parse_const(toks, st.clone(), is_pub);
+        } else if kk.clone() == "enum" {
+            if nattrs > 0 { return e_here(toks, st.clone(), "枚举声明不支持属性"); }
+            if is_unsafe { return e_here(toks, st.clone(), "枚举声明不支持 unsafe"); }
+            one = parse_enum(toks, st.clone(), is_pub);
+        } else if kk.clone() == "impl" {
+            if nattrs > 0 { return e_here(toks, st.clone(), "impl 块不支持属性"); }
+            if is_pub { return e_here(toks, st.clone(), "impl 块不支持 pub"); }
+            if is_unsafe { return e_here(toks, st.clone(), "impl 块不支持 unsafe"); }
+            one = parse_impl(toks, st.clone());
+        } else {
+            let msg: str = "顶层只允许 fn/struct/enum/impl/use/mod/const，实际遇到 " + tok_dbg(toks, st.clone());
+            return e_here(toks, st.clone(), msg);
+        }
+        st = res_st(one.clone());
+        if st_is_err(st.clone()) { return one.clone(); }
+        items = items + res_body(one.clone());
+    }
+    return pack(wrap("Program", items.clone()), st.clone());
+}
+
+fn parse_attrs(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let mut out: str = "";
+    let mut count: i64 = 0;
+    while tk_kind(toks, st.clone()) == "hash" {
+        st = adv(toks, st.clone());
+        let r1: str = expect(toks, st.clone(), "lbracket", "`[`");
+        st = res_st(r1.clone());
+        if st_is_err(st.clone()) { return r1.clone(); }
+        let nr: str = expect_ident(toks, st.clone());
+        st = res_st(nr.clone());
+        if st_is_err(st.clone()) { return nr.clone(); }
+        let aname: str = res_body(nr.clone());
+        let mut args: str = "";
+        let mut nargs: i64 = 0;
+        let lp: str = eat(toks, st.clone(), "lparen");
+        st = res_st(lp.clone());
+        if res_body(lp.clone()) == "1" {
+            while tk_kind(toks, st.clone()) != "rparen" {
+                let kr: str = expect_ident(toks, st.clone());
+                st = res_st(kr.clone());
+                if st_is_err(st.clone()) { return kr.clone(); }
+                let kname: str = res_body(kr.clone());
+                let er: str = expect(toks, st.clone(), "eq", "`=`");
+                st = res_st(er.clone());
+                if st_is_err(st.clone()) { return er.clone(); }
+                let vk: str = tk_kind(toks, st.clone());
+                let vv: str = tk_val(toks, st.clone());
+                st = adv(toks, st.clone());
+                if vk.clone() != "str" && vk.clone() != "ident" {
+                    let msg: str = "属性参数期望字符串，实际 " + tok_dbg(toks, st.clone());
+                    return e_here(toks, st.clone(), msg);
+                }
+                let mut ah: str = "AttrArg";
+                ah = h_e(ah, "k", kname.clone());
+                ah = h_e(ah, "v", vv.clone());
+                args = args + leaf(ah);
+                nargs = nargs + 1;
+                let cm: str = eat(toks, st.clone(), "comma");
+                st = res_st(cm.clone());
+                if res_body(cm.clone()) != "1" { break; }
+            }
+            let rp: str = expect(toks, st.clone(), "rparen", "`)`");
+            st = res_st(rp.clone());
+            if st_is_err(st.clone()) { return rp.clone(); }
+        }
+        let r2: str = expect(toks, st.clone(), "rbracket", "`]`");
+        st = res_st(r2.clone());
+        if st_is_err(st.clone()) { return r2.clone(); }
+        let mut ah: str = "Attr";
+        ah = h_e(ah, "name", aname.clone());
+        ah = h_i(ah, "nargs", nargs);
+        out = out + wrap(ah, args.clone());
+        count = count + 1;
+    }
+    return pack(mk_list(count, out.clone()), st.clone());
+}
+
+fn parse_fn(toks: &[lexer::Tok], start: str, attrs: str, nattrs: i64, is_pub: bool, is_unsafe: bool) -> str {
+    let mut st: str = start;
+    let fn_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "fn", "`fn`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let nr: str = expect_ident(toks, st.clone());
+    st = res_st(nr.clone());
+    if st_is_err(st.clone()) { return nr.clone(); }
+    let fname: str = res_body(nr.clone());
+    let r2: str = expect(toks, st.clone(), "lparen", "`(`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+
+    let mut self_kind: str = "none";
+    if tk_kind(toks, st.clone()) == "amp" && pk_kind(toks, st.clone(), 1) == "mut" && pk_is_ident(toks, st.clone(), 2, "self") {
+        st = adv(toks, adv(toks, adv(toks, st.clone())));
+        self_kind = "refmut";
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+    } else if tk_kind(toks, st.clone()) == "amp" && pk_is_ident(toks, st.clone(), 1, "self") {
+        st = adv(toks, adv(toks, st.clone()));
+        self_kind = "ref";
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+    } else if pk_is_ident(toks, st.clone(), 0, "self") && (pk_kind(toks, st.clone(), 1) == "comma" || pk_kind(toks, st.clone(), 1) == "rparen") {
+        st = adv(toks, st.clone());
+        self_kind = "value";
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+    }
+
+    let mut params: str = "";
+    let mut nparams: i64 = 0;
+    while tk_kind(toks, st.clone()) != "rparen" {
+        if pk_is_ident(toks, st.clone(), 0, "self") {
+            return e_here(toks, st.clone(), "self 参数只能写作 self、&self 或 &mut self，且必须位于参数表首位");
+        }
+        let pr: str = expect_ident(toks, st.clone());
+        st = res_st(pr.clone());
+        if st_is_err(st.clone()) { return pr.clone(); }
+        let pname: str = res_body(pr.clone());
+        let cr: str = expect(toks, st.clone(), "colon", "`:`");
+        st = res_st(cr.clone());
+        if st_is_err(st.clone()) { return cr.clone(); }
+        let tr: str = parse_type(toks, st.clone());
+        st = res_st(tr.clone());
+        if st_is_err(st.clone()) { return tr.clone(); }
+        let mut ph: str = "Param";
+        ph = h_e(ph, "name", pname.clone());
+        ph = h_e(ph, "ty", res_body(tr.clone()));
+        params = params + leaf(ph);
+        nparams = nparams + 1;
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+        if res_body(cm.clone()) != "1" { break; }
+    }
+    let r3: str = expect(toks, st.clone(), "rparen", "`)`");
+    st = res_st(r3.clone());
+    if st_is_err(st.clone()) { return r3.clone(); }
+    let mut has_ret: bool = false;
+    let mut ret_s: str = "";
+    let ar: str = eat(toks, st.clone(), "arrow");
+    st = res_st(ar.clone());
+    if res_body(ar.clone()) == "1" {
+        let rr: str = parse_type(toks, st.clone());
+        st = res_st(rr.clone());
+        if st_is_err(st.clone()) { return rr.clone(); }
+        has_ret = true;
+        ret_s = res_body(rr.clone());
+    }
+    let old_allow: bool = st_allow(st.clone());
+    st = sok(st_pos(st.clone()), true);
+    let br: str = parse_block(toks, st.clone());
+    st = res_st(br.clone());
+    if st_is_err(st.clone()) { return br.clone(); }
+    st = sok(st_pos(st.clone()), old_allow);
+
+    let mut kids: str = attrs.clone();
+    kids = kids + params.clone();
+    if has_ret {
+        kids = kids + leaf(h_e("Ret", "ty", ret_s.clone()));
+    }
+    kids = kids + res_body(br.clone());
+    let mut h: str = "Fn";
+    h = h_i(h, "line", fn_line);
+    h = h_e(h, "name", fname.clone());
+    h = h_b(h, "pub", is_pub);
+    h = h_b(h, "unsafe", is_unsafe);
+    h = h_s(h, "self", self_kind.clone());
+    h = h_i(h, "nattrs", nattrs);
+    h = h_i(h, "nparams", nparams);
+    h = h_b(h, "has_ret", has_ret);
+    return pack(wrap(h, kids.clone()), st.clone());
+}
+
+fn parse_const(toks: &[lexer::Tok], start: str, is_pub: bool) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "const", "`const`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let nr: str = expect_ident(toks, st.clone());
+    st = res_st(nr.clone());
+    if st_is_err(st.clone()) { return nr.clone(); }
+    let nm: str = res_body(nr.clone());
+    let mut has_ty: bool = false;
+    let mut ty_s: str = "";
+    let cl: str = eat(toks, st.clone(), "colon");
+    st = res_st(cl.clone());
+    if res_body(cl.clone()) == "1" {
+        let tr: str = parse_type(toks, st.clone());
+        st = res_st(tr.clone());
+        if st_is_err(st.clone()) { return tr.clone(); }
+        has_ty = true;
+        ty_s = res_body(tr.clone());
+    }
+    let r2: str = expect(toks, st.clone(), "eq", "`=`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let old_allow: bool = st_allow(st.clone());
+    st = sok(st_pos(st.clone()), false);
+    let er: str = parse_expr(toks, st.clone(), 0);
+    let est: str = res_st(er.clone());
+    st = sok(st_pos(est.clone()), old_allow);
+    if st_is_err(est.clone()) { return er.clone(); }
+    let sm: str = eat(toks, st.clone(), "semi");
+    st = res_st(sm.clone());
+    let mut h: str = "Const";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "name", nm.clone());
+    h = h_b(h, "pub", is_pub);
+    h = h_b(h, "has_ty", has_ty);
+    h = h_e(h, "ty", ty_s.clone());
+    return pack(wrap(h, eb_frag(res_body(er.clone()))), st.clone());
+}
+
+fn parse_enum(toks: &[lexer::Tok], start: str, is_pub: bool) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "enum", "`enum`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let nr: str = expect_ident(toks, st.clone());
+    st = res_st(nr.clone());
+    if st_is_err(st.clone()) { return nr.clone(); }
+    let nm: str = res_body(nr.clone());
+    let r2: str = expect(toks, st.clone(), "lbrace", "`{`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut variants: str = "";
+    let mut nvariants: i64 = 0;
+    while tk_kind(toks, st.clone()) != "rbrace" {
+        let vline: i64 = tk_line(toks, st.clone());
+        let vn: str = expect_ident(toks, st.clone());
+        st = res_st(vn.clone());
+        if st_is_err(st.clone()) { return vn.clone(); }
+        let vname: str = res_body(vn.clone());
+        let mut payload: str = "";
+        let mut npayload: i64 = 0;
+        let lp: str = eat(toks, st.clone(), "lparen");
+        st = res_st(lp.clone());
+        if res_body(lp.clone()) == "1" {
+            while tk_kind(toks, st.clone()) != "rparen" {
+                let pt: str = parse_type(toks, st.clone());
+                st = res_st(pt.clone());
+                if st_is_err(st.clone()) { return pt.clone(); }
+                payload = payload + leaf(h_e("PayloadTy", "ty", res_body(pt.clone())));
+                npayload = npayload + 1;
+                let cm: str = eat(toks, st.clone(), "comma");
+                st = res_st(cm.clone());
+                if res_body(cm.clone()) != "1" { break; }
+            }
+            let rp: str = expect(toks, st.clone(), "rparen", "`)`");
+            st = res_st(rp.clone());
+            if st_is_err(st.clone()) { return rp.clone(); }
+        }
+        let mut vh: str = "Variant";
+        vh = h_i(vh, "line", vline);
+        vh = h_e(vh, "name", vname.clone());
+        vh = h_i(vh, "npayload", npayload);
+        variants = variants + wrap(vh, payload.clone());
+        nvariants = nvariants + 1;
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+        if res_body(cm.clone()) != "1" { break; }
+    }
+    let r3: str = expect(toks, st.clone(), "rbrace", "`}`");
+    st = res_st(r3.clone());
+    if st_is_err(st.clone()) { return r3.clone(); }
+    let mut h: str = "Enum";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "name", nm.clone());
+    h = h_b(h, "pub", is_pub);
+    h = h_i(h, "nvariants", nvariants);
+    return pack(wrap(h, variants.clone()), st.clone());
+}
+
+fn parse_impl(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "impl", "`impl`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let fr: str = expect_ident(toks, st.clone());
+    st = res_st(fr.clone());
+    if st_is_err(st.clone()) { return fr.clone(); }
+    let mut target: str = res_body(fr.clone());
+    let mut more: bool = true;
+    while more {
+        let cc: str = eat(toks, st.clone(), "coloncolon");
+        st = res_st(cc.clone());
+        if res_body(cc.clone()) == "1" {
+            let sr: str = expect_ident(toks, st.clone());
+            st = res_st(sr.clone());
+            if st_is_err(st.clone()) { return sr.clone(); }
+            target = target + "::" + res_body(sr.clone());
+        } else {
+            more = false;
+        }
+    }
+    let r2: str = expect(toks, st.clone(), "lbrace", "`{`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut fns: str = "";
+    let mut nfns: i64 = 0;
+    while tk_kind(toks, st.clone()) != "rbrace" {
+        if tk_kind(toks, st.clone()) == "eof" {
+            return e_here(toks, st.clone(), "impl 块未闭合，缺少 `}`");
+        }
+        let ar: str = parse_attrs(toks, st.clone());
+        st = res_st(ar.clone());
+        if st_is_err(st.clone()) { return ar.clone(); }
+        let abody: str = res_body(ar.clone());
+        let attrs: str = list_items(abody.clone());
+        let nattrs: i64 = list_count(abody.clone());
+        let mut is_pub: bool = false;
+        let ep: str = eat(toks, st.clone(), "pub");
+        st = res_st(ep.clone());
+        if res_body(ep.clone()) == "1" { is_pub = true; }
+        let mut is_unsafe: bool = false;
+        if tk_kind(toks, st.clone()) == "unsafe" && pk_kind(toks, st.clone(), 1) == "fn" {
+            st = adv(toks, st.clone());
+            is_unsafe = true;
+        }
+        if tk_kind(toks, st.clone()) != "fn" {
+            let msg: str = "impl 块内只允许定义方法或关联函数（fn），实际遇到 " + tok_dbg(toks, st.clone());
+            return e_here(toks, st.clone(), msg);
+        }
+        let one: str = parse_fn(toks, st.clone(), attrs.clone(), nattrs, is_pub, is_unsafe);
+        st = res_st(one.clone());
+        if st_is_err(st.clone()) { return one.clone(); }
+        fns = fns + res_body(one.clone());
+        nfns = nfns + 1;
+    }
+    let r3: str = expect(toks, st.clone(), "rbrace", "`}`");
+    st = res_st(r3.clone());
+    if st_is_err(st.clone()) { return r3.clone(); }
+    let mut h: str = "Impl";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "target", target.clone());
+    h = h_i(h, "nfns", nfns);
+    return pack(wrap(h, fns.clone()), st.clone());
+}
+
+fn parse_struct(toks: &[lexer::Tok], start: str, is_pub: bool) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "struct", "`struct`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let nr: str = expect_ident(toks, st.clone());
+    st = res_st(nr.clone());
+    if st_is_err(st.clone()) { return nr.clone(); }
+    let nm: str = res_body(nr.clone());
+    let r2: str = expect(toks, st.clone(), "lbrace", "`{`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut fields: str = "";
+    let mut nfields: i64 = 0;
+    while tk_kind(toks, st.clone()) != "rbrace" {
+        let fnm: str = expect_ident(toks, st.clone());
+        st = res_st(fnm.clone());
+        if st_is_err(st.clone()) { return fnm.clone(); }
+        let cr: str = expect(toks, st.clone(), "colon", "`:`");
+        st = res_st(cr.clone());
+        if st_is_err(st.clone()) { return cr.clone(); }
+        let ft: str = parse_type(toks, st.clone());
+        st = res_st(ft.clone());
+        if st_is_err(st.clone()) { return ft.clone(); }
+        let mut fh: str = "Field";
+        fh = h_e(fh, "name", res_body(fnm.clone()));
+        fh = h_e(fh, "ty", res_body(ft.clone()));
+        fields = fields + leaf(fh);
+        nfields = nfields + 1;
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+        if res_body(cm.clone()) != "1" { break; }
+    }
+    let r3: str = expect(toks, st.clone(), "rbrace", "`}`");
+    st = res_st(r3.clone());
+    if st_is_err(st.clone()) { return r3.clone(); }
+    let mut h: str = "Struct";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "name", nm.clone());
+    h = h_b(h, "pub", is_pub);
+    h = h_i(h, "nfields", nfields);
+    return pack(wrap(h, fields.clone()), st.clone());
+}
+
+fn parse_use(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "use", "`use`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let fr: str = expect_ident(toks, st.clone());
+    st = res_st(fr.clone());
+    if st_is_err(st.clone()) { return fr.clone(); }
+    let mut path: str = res_body(fr.clone());
+    let mut more: bool = true;
+    while more {
+        let cc: str = eat(toks, st.clone(), "coloncolon");
+        st = res_st(cc.clone());
+        if res_body(cc.clone()) == "1" {
+            let sr: str = expect_ident(toks, st.clone());
+            st = res_st(sr.clone());
+            if st_is_err(st.clone()) { return sr.clone(); }
+            path = path + "::" + res_body(sr.clone());
+        } else {
+            more = false;
+        }
+    }
+    let r2: str = expect(toks, st.clone(), "semi", "`;`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut h: str = "Use";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "path", path.clone());
+    return pack(leaf(h), st.clone());
+}
+
+fn parse_mod(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "mod", "`mod`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let nr: str = expect_ident(toks, st.clone());
+    st = res_st(nr.clone());
+    if st_is_err(st.clone()) { return nr.clone(); }
+    let r2: str = expect(toks, st.clone(), "semi", "`;`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut h: str = "Mod";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "name", res_body(nr.clone()));
+    return pack(leaf(h), st.clone());
+}
+
+fn parse_type(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let amp: str = eat(toks, st.clone(), "amp");
+    st = res_st(amp.clone());
+    if res_body(amp.clone()) == "1" {
+        let mu: str = eat(toks, st.clone(), "mut");
+        st = res_st(mu.clone());
+        let inner: str = parse_type(toks, st.clone());
+        st = res_st(inner.clone());
+        if st_is_err(st.clone()) { return inner.clone(); }
+        if res_body(mu.clone()) == "1" {
+            return pack("&mut " + res_body(inner.clone()), st.clone());
+        }
+        return pack("&" + res_body(inner.clone()), st.clone());
+    }
+    let lb: str = eat(toks, st.clone(), "lbracket");
+    st = res_st(lb.clone());
+    if res_body(lb.clone()) == "1" {
+        let inner: str = parse_type(toks, st.clone());
+        st = res_st(inner.clone());
+        if st_is_err(st.clone()) { return inner.clone(); }
+        let r2: str = expect(toks, st.clone(), "rbracket", "`]`");
+        st = res_st(r2.clone());
+        if st_is_err(st.clone()) { return r2.clone(); }
+        return pack("[" + res_body(inner.clone()) + "]", st.clone());
+    }
+    let lp: str = eat(toks, st.clone(), "lparen");
+    st = res_st(lp.clone());
+    if res_body(lp.clone()) == "1" {
+        let r2: str = expect(toks, st.clone(), "rparen", "`)`（单元类型）");
+        st = res_st(r2.clone());
+        if st_is_err(st.clone()) { return r2.clone(); }
+        return pack("()", st.clone());
+    }
+    let fr: str = expect_ident(toks, st.clone());
+    st = res_st(fr.clone());
+    if st_is_err(st.clone()) { return fr.clone(); }
+    let mut path: str = res_body(fr.clone());
+    let mut more: bool = true;
+    while more {
+        let cc: str = eat(toks, st.clone(), "coloncolon");
+        st = res_st(cc.clone());
+        if res_body(cc.clone()) == "1" {
+            let sr: str = expect_ident(toks, st.clone());
+            st = res_st(sr.clone());
+            if st_is_err(st.clone()) { return sr.clone(); }
+            path = path + "::" + res_body(sr.clone());
+        } else {
+            more = false;
+        }
+    }
+    return pack(path.clone(), st.clone());
+}
+
+fn is_block_like(k: str) -> bool {
+    if k.clone() == "If" { return true; }
+    if k.clone() == "Match" { return true; }
+    if k.clone() == "While" { return true; }
+    if k.clone() == "Loop" { return true; }
+    if k.clone() == "Unsafe" { return true; }
+    if k.clone() == "BlockExpr" { return true; }
+    if k.clone() == "Return" { return true; }
+    if k.clone() == "Break" { return true; }
+    if k.clone() == "Continue" { return true; }
+    return false;
+}
+
+// 表达式产物 body 统一编码：kind \x02 single \x02 path \x02 frag
+fn mk_named(kind: str, single: bool, path: str, frag: str) -> str {
+    let mut sg: str = "0";
+    if single { sg = "1"; }
+    return kind + "\x02" + sg + "\x02" + path + "\x02" + frag;
+}
+
+fn named_field(body: str, idx: i64) -> str {
+    let n: i64 = body.len();
+    let mut seg: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    let mut out: str = "";
+    let mut found: bool = false;
+    while i < n && !found {
+        let b: i64 = __str_byte(__str_slice(body.clone(), i, i + 1), 0);
+        if b == 2 {
+            if seg == idx {
+                out = __str_slice(body.clone(), start, i);
+                found = true;
+            }
+            seg = seg + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if !found && seg == idx {
+        out = __str_slice(body.clone(), start, n);
+    }
+    return out;
+}
+
+fn eb_kind(body: str) -> str {
+    return named_field(body.clone(), 0);
+}
+fn eb_frag(body: str) -> str {
+    return named_field(body.clone(), 3);
+}
+fn eb_path(body: str) -> str {
+    return named_field(body.clone(), 2);
+}
+fn eb_single(body: str) -> bool {
+    return named_field(body.clone(), 1) == "1";
+}
+
+fn parse_block(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let open_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "lbrace", "`{`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let mut stmts: str = "";
+    let mut nstmts: i64 = 0;
+    let mut has_tail: bool = false;
+    let mut tail_s: str = "";
+    let mut done: bool = false;
+    while tk_kind(toks, st.clone()) != "rbrace" && !done {
+        let kk: str = tk_kind(toks, st.clone());
+        if kk.clone() == "eof" {
+            return e_here(toks, st.clone(), "代码块未闭合，缺少 `}`");
+        }
+        if kk.clone() == "let" {
+            let lr: str = parse_let(toks, st.clone());
+            st = res_st(lr.clone());
+            if st_is_err(st.clone()) { return lr.clone(); }
+            stmts = stmts + res_body(lr.clone());
+            nstmts = nstmts + 1;
+        } else if kk.clone() == "semi" {
+            st = adv(toks, st.clone());
+        } else if kk.clone() == "for" {
+            let fr: str = parse_for(toks, st.clone());
+            st = res_st(fr.clone());
+            if st_is_err(st.clone()) { return fr.clone(); }
+            stmts = stmts + res_body(fr.clone());
+            nstmts = nstmts + 1;
+        } else {
+            let er: str = parse_expr(toks, st.clone(), 0);
+            st = res_st(er.clone());
+            if st_is_err(st.clone()) { return er.clone(); }
+            let ebody: str = res_body(er.clone());
+            let ek: str = eb_kind(ebody.clone());
+            let ef: str = eb_frag(ebody.clone());
+            let cur: str = tk_kind(toks, st.clone());
+            let mut is_assign: bool = false;
+            let mut opname: str = "set";
+            if cur.clone() == "eq" {
+                is_assign = true;
+                opname = "set";
+            } else if cur.clone() == "pluseq" {
+                is_assign = true;
+                opname = "add";
+            } else if cur.clone() == "minuseq" {
+                is_assign = true;
+                opname = "sub";
+            } else if cur.clone() == "stareq" {
+                is_assign = true;
+                opname = "mul";
+            } else if cur.clone() == "slasheq" {
+                is_assign = true;
+                opname = "div";
+            } else if cur.clone() == "percenteq" {
+                is_assign = true;
+                opname = "rem";
+            }
+            if is_assign {
+                let op_line: i64 = tk_line(toks, st.clone());
+                st = adv(toks, st.clone());
+                let vr: str = parse_expr(toks, st.clone(), 0);
+                st = res_st(vr.clone());
+                if st_is_err(st.clone()) { return vr.clone(); }
+                let sr: str = expect(toks, st.clone(), "semi", "`;`");
+                st = res_st(sr.clone());
+                if st_is_err(st.clone()) { return sr.clone(); }
+                let mut kids: str = ef.clone();
+                kids = kids + eb_frag(res_body(vr.clone()));
+                let mut h: str = "Assign";
+                h = h_i(h, "line", op_line);
+                h = h_s(h, "op", opname.clone());
+                stmts = stmts + wrap(h, kids.clone());
+                nstmts = nstmts + 1;
+            } else {
+                let sm: str = eat(toks, st.clone(), "semi");
+                st = res_st(sm.clone());
+                if res_body(sm.clone()) == "1" {
+                    stmts = stmts + wrap("ExprStmt", ef.clone());
+                    nstmts = nstmts + 1;
+                } else if tk_kind(toks, st.clone()) == "rbrace" {
+                    has_tail = true;
+                    tail_s = ef.clone();
+                    done = true;
+                } else if is_block_like(ek.clone()) {
+                    stmts = stmts + wrap("ExprStmt", ef.clone());
+                    nstmts = nstmts + 1;
+                } else {
+                    let msg: str = "语句缺少分号 `;`，实际遇到 " + tok_dbg(toks, st.clone());
+                    return e_here(toks, st.clone(), msg);
+                }
+            }
+        }
+    }
+    let r2: str = expect(toks, st.clone(), "rbrace", "`}`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut kids: str = stmts.clone();
+    if has_tail {
+        kids = kids + wrap("Tail", tail_s.clone());
+    } else {
+        kids = kids + leaf("NoTail");
+    }
+    let mut h: str = "Block";
+    h = h_i(h, "line", open_line);
+    h = h_i(h, "nstmts", nstmts);
+    return pack(wrap(h, kids.clone()), st.clone());
+}
+
+fn parse_for(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "for", "`for`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let vr: str = expect_ident(toks, st.clone());
+    st = res_st(vr.clone());
+    if st_is_err(st.clone()) { return vr.clone(); }
+    let vname: str = res_body(vr.clone());
+    let r2: str = expect(toks, st.clone(), "in", "`in`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let old_allow: bool = st_allow(st.clone());
+    st = sok(st_pos(st.clone()), false);
+    let er: str = parse_expr(toks, st.clone(), 0);
+    let est: str = res_st(er.clone());
+    if st_is_err(est.clone()) { return er.clone(); }
+    let er_body: str = res_body(er.clone());
+    let mut iter_s: str = eb_frag(er_body.clone());
+    let dd: str = eat(toks, sok(st_pos(est.clone()), false), "dotdot");
+    st = res_st(dd.clone());
+    if res_body(dd.clone()) == "1" {
+        let er2: str = parse_expr(toks, st.clone(), 0);
+        st = res_st(er2.clone());
+        if st_is_err(st.clone()) { return er2.clone(); }
+        let mut kids: str = eb_frag(er_body.clone());
+        kids = kids + eb_frag(res_body(er2.clone()));
+        let mut h: str = "Range";
+        h = h_i(h, "line", kw_line);
+        iter_s = wrap(h, kids.clone());
+    }
+    st = sok(st_pos(st.clone()), old_allow);
+    let br: str = parse_block(toks, st.clone());
+    st = res_st(br.clone());
+    if st_is_err(st.clone()) { return br.clone(); }
+    let sm: str = eat(toks, st.clone(), "semi");
+    st = res_st(sm.clone());
+    let mut kids: str = iter_s.clone();
+    kids = kids + res_body(br.clone());
+    let mut h: str = "For";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "var", vname.clone());
+    return pack(wrap(h, kids.clone()), st.clone());
+}
+
+fn parse_let(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "let", "`let`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let mu: str = eat(toks, st.clone(), "mut");
+    st = res_st(mu.clone());
+    let nr: str = expect_ident(toks, st.clone());
+    st = res_st(nr.clone());
+    if st_is_err(st.clone()) { return nr.clone(); }
+    let nm: str = res_body(nr.clone());
+    let mut has_ty: bool = false;
+    let mut ty_s: str = "";
+    let cl: str = eat(toks, st.clone(), "colon");
+    st = res_st(cl.clone());
+    if res_body(cl.clone()) == "1" {
+        let tr: str = parse_type(toks, st.clone());
+        st = res_st(tr.clone());
+        if st_is_err(st.clone()) { return tr.clone(); }
+        has_ty = true;
+        ty_s = res_body(tr.clone());
+    }
+    let r2: str = expect(toks, st.clone(), "eq", "`=`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let init: str = parse_expr(toks, st.clone(), 0);
+    st = res_st(init.clone());
+    if st_is_err(st.clone()) { return init.clone(); }
+    let r3: str = expect(toks, st.clone(), "semi", "`;`");
+    st = res_st(r3.clone());
+    if st_is_err(st.clone()) { return r3.clone(); }
+    let mut h: str = "Let";
+    h = h_i(h, "line", kw_line);
+    h = h_e(h, "name", nm.clone());
+    h = h_b(h, "mut", res_body(mu.clone()) == "1");
+    h = h_b(h, "has_ty", has_ty);
+    h = h_e(h, "ty", ty_s.clone());
+    return pack(wrap(h, eb_frag(res_body(init.clone()))), st.clone());
+}
+
+// 二元运算符绑定力：body = "1\x02l\x02r\x02op" 或 "0"（各段以控制字符 \x02 分隔）
+fn bin_bp(kind: str) -> str {
+    // 段序：命中标志 \x02 左绑定力 \x02 右绑定力 \x02 运算符名（与种子 bin_bp 的 (l_bp, r_bp) 一致）
+    if kind.clone() == "oror" { return "1\x021\x022\x02or"; }
+    if kind.clone() == "andand" { return "1\x023\x024\x02and"; }
+    if kind.clone() == "eqeq" { return "1\x025\x026\x02eq"; }
+    if kind.clone() == "ne" { return "1\x025\x026\x02ne"; }
+    if kind.clone() == "lt" { return "1\x025\x026\x02lt"; }
+    if kind.clone() == "le" { return "1\x025\x026\x02le"; }
+    if kind.clone() == "gt" { return "1\x025\x026\x02gt"; }
+    if kind.clone() == "ge" { return "1\x025\x026\x02ge"; }
+    if kind.clone() == "pipe" { return "1\x027\x028\x02bitor"; }
+    if kind.clone() == "caret" { return "1\x029\x0210\x02bitxor"; }
+    if kind.clone() == "amp" { return "1\x0211\x0212\x02bitand"; }
+    if kind.clone() == "shl" { return "1\x0213\x0214\x02shl"; }
+    if kind.clone() == "shr" { return "1\x0213\x0214\x02shr"; }
+    if kind.clone() == "plus" { return "1\x0215\x0216\x02add"; }
+    if kind.clone() == "minus" { return "1\x0215\x0216\x02sub"; }
+    if kind.clone() == "star" { return "1\x0217\x0218\x02mul"; }
+    if kind.clone() == "slash" { return "1\x0217\x0218\x02div"; }
+    if kind.clone() == "percent" { return "1\x0217\x0218\x02rem"; }
+    return "0";
+}
+
+fn bp_part(bp: str, idx: i64) -> str {
+    let n: i64 = bp.len();
+    let mut seg: i64 = 0;
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    let mut out: str = "";
+    let mut found: bool = false;
+    while i < n && !found {
+        let b: i64 = __str_byte(__str_slice(bp.clone(), i, i + 1), 0);
+        if b == 2 {
+            if seg == idx {
+                out = __str_slice(bp.clone(), start, i);
+                found = true;
+            }
+            seg = seg + 1;
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if !found && seg == idx {
+        out = __str_slice(bp.clone(), start, n);
+    }
+    return out;
+}
+
+fn bp_int(bp: str, idx: i64) -> i64 {
+    let s: str = bp_part(bp.clone(), idx);
+    let n: i64 = s.len();
+    let mut v: i64 = 0;
+    let mut i: i64 = 0;
+    while i < n {
+        let b: i64 = __str_byte(__str_slice(s.clone(), i, i + 1), 0);
+        v = v * 10 + (b - 48);
+        i = i + 1;
+    }
+    return v;
+}
+
+fn parse_expr(toks: &[lexer::Tok], start: str, min_bp: i64) -> str {
+    let mut st: str = start;
+    let first: str = parse_unary(toks, st.clone());
+    st = res_st(first.clone());
+    if st_is_err(st.clone()) { return first.clone(); }
+    let mut lhs_body: str = res_body(first.clone());
+    let mut more: bool = true;
+    while more {
+        if tk_kind(toks, st.clone()) == "as" {
+            let cast_line: i64 = tk_line(toks, st.clone());
+            st = adv(toks, st.clone());
+            let ty: str = parse_type(toks, st.clone());
+            st = res_st(ty.clone());
+            if st_is_err(st.clone()) { return ty.clone(); }
+            let mut h: str = "Cast";
+            h = h_i(h, "line", cast_line);
+            h = h_e(h, "ty", res_body(ty.clone()));
+            lhs_body = mk_named("Cast", false, "", wrap(h, eb_frag(lhs_body.clone())));
+        } else {
+            let bp: str = bin_bp(tk_kind(toks, st.clone()));
+            let found: bool = bp_part(bp.clone(), 0) == "1";
+            let lbp: i64 = bp_int(bp.clone(), 1);
+            let rbp: i64 = bp_int(bp.clone(), 2);
+            if !found || lbp < min_bp {
+                more = false;
+            } else {
+                let op_line: i64 = tk_line(toks, st.clone());
+                st = adv(toks, st.clone());
+                let rhs: str = parse_expr(toks, st.clone(), rbp);
+                st = res_st(rhs.clone());
+                if st_is_err(st.clone()) { return rhs.clone(); }
+                let mut kids: str = eb_frag(lhs_body.clone());
+                kids = kids + eb_frag(res_body(rhs.clone()));
+                let mut h: str = "Binary";
+                h = h_i(h, "line", op_line);
+                h = h_s(h, "op", bp_part(bp.clone(), 3));
+                lhs_body = mk_named("Binary", false, "", wrap(h, kids.clone()));
+            }
+        }
+    }
+    return pack(lhs_body.clone(), st.clone());
+}
+
+fn parse_unary(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kk: str = tk_kind(toks, st.clone());
+    let tline: i64 = tk_line(toks, st.clone());
+    if kk.clone() == "minus" || kk.clone() == "bang" {
+        st = adv(toks, st.clone());
+        let e: str = parse_unary(toks, st.clone());
+        st = res_st(e.clone());
+        if st_is_err(st.clone()) { return e.clone(); }
+        let mut op: str = "neg";
+        if kk.clone() == "bang" { op = "not"; }
+        let mut h: str = "Unary";
+        h = h_i(h, "line", tline);
+        h = h_s(h, "op", op.clone());
+        return pack(mk_named("Unary", false, "", wrap(h, eb_frag(res_body(e.clone())))), st.clone());
+    }
+    if kk.clone() == "amp" {
+        st = adv(toks, st.clone());
+        let mu: str = eat(toks, st.clone(), "mut");
+        st = res_st(mu.clone());
+        let e: str = parse_unary(toks, st.clone());
+        st = res_st(e.clone());
+        if st_is_err(st.clone()) { return e.clone(); }
+        let mut tag: str = "Ref";
+        if res_body(mu.clone()) == "1" { tag = "RefMut"; }
+        let mut h: str = tag.clone();
+        h = h_i(h, "line", tline);
+        return pack(mk_named(tag.clone(), false, "", wrap(h, eb_frag(res_body(e.clone())))), st.clone());
+    }
+    if kk.clone() == "star" {
+        st = adv(toks, st.clone());
+        let e: str = parse_unary(toks, st.clone());
+        st = res_st(e.clone());
+        if st_is_err(st.clone()) { return e.clone(); }
+        let mut h: str = "Deref";
+        h = h_i(h, "line", tline);
+        return pack(mk_named("Deref", false, "", wrap(h, eb_frag(res_body(e.clone())))), st.clone());
+    }
+    return parse_postfix(toks, st.clone());
+}
+
+fn parse_call_args(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let old_allow: bool = st_allow(st.clone());
+    st = sok(st_pos(st.clone()), true);
+    let r1: str = expect(toks, st.clone(), "lparen", "`(`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let mut args: str = "";
+    let mut nargs: i64 = 0;
+    while tk_kind(toks, st.clone()) != "rparen" {
+        let er: str = parse_expr(toks, st.clone(), 0);
+        st = res_st(er.clone());
+        if st_is_err(st.clone()) { return er.clone(); }
+        args = args + eb_frag(res_body(er.clone()));
+        nargs = nargs + 1;
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+        if res_body(cm.clone()) != "1" { break; }
+    }
+    let r2: str = expect(toks, st.clone(), "rparen", "`)`");
+    let est: str = res_st(r2.clone());
+    if st_is_err(est.clone()) { return r2.clone(); }
+    return pack(mk_list(nargs, args.clone()), sok(st_pos(est.clone()), old_allow));
+}
+
+fn parse_postfix(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let first: str = parse_primary(toks, st.clone());
+    st = res_st(first.clone());
+    if st_is_err(st.clone()) { return first.clone(); }
+    let fb: str = res_body(first.clone());
+    let mut ek: str = eb_kind(fb.clone());
+    let mut es: str = eb_frag(fb.clone());
+    let mut cur_single: bool = eb_single(fb.clone());
+    let mut cur_path: str = eb_path(fb.clone());
+    let mut cur_named: bool = ek.clone() == "Ident" || ek.clone() == "Path";
+    let mut keep: bool = true;
+    while keep {
+        let pk: str = tk_kind(toks, st.clone());
+        if pk.clone() == "lparen" {
+            if !cur_named {
+                return e_here(toks, st.clone(), "只能直接调用具名函数或方法");
+            }
+            let line: i64 = tk_line(toks, st.clone());
+            let ar: str = parse_call_args(toks, st.clone());
+            st = res_st(ar.clone());
+            if st_is_err(st.clone()) { return ar.clone(); }
+            let ab: str = res_body(ar.clone());
+            let mut h: str = "Call";
+            h = h_i(h, "line", line);
+            h = h_e(h, "callee", cur_path.clone());
+            h = h_i(h, "nargs", list_count(ab.clone()));
+            es = wrap(h, list_items(ab.clone()));
+            ek = "Call";
+            cur_path = "";
+            cur_named = false;
+            cur_single = false;
+        } else if pk.clone() == "lbracket" {
+            let line: i64 = tk_line(toks, st.clone());
+            st = adv(toks, st.clone());
+            let ix: str = parse_expr(toks, st.clone(), 0);
+            st = res_st(ix.clone());
+            if st_is_err(st.clone()) { return ix.clone(); }
+            let r2: str = expect(toks, st.clone(), "rbracket", "`]`");
+            st = res_st(r2.clone());
+            if st_is_err(st.clone()) { return r2.clone(); }
+            let mut kids: str = es.clone();
+            kids = kids + eb_frag(res_body(ix.clone()));
+            let mut h: str = "Index";
+            h = h_i(h, "line", line);
+            es = wrap(h, kids.clone());
+            ek = "Index";
+            cur_path = "";
+            cur_named = false;
+            cur_single = false;
+        } else if pk.clone() == "dot" {
+            let line: i64 = tk_line(toks, st.clone());
+            st = adv(toks, st.clone());
+            let nr: str = expect_ident(toks, st.clone());
+            st = res_st(nr.clone());
+            if st_is_err(st.clone()) { return nr.clone(); }
+            let nm: str = res_body(nr.clone());
+            if tk_kind(toks, st.clone()) == "lparen" {
+                let ar: str = parse_call_args(toks, st.clone());
+                st = res_st(ar.clone());
+                if st_is_err(st.clone()) { return ar.clone(); }
+                let ab: str = res_body(ar.clone());
+                let mut kids: str = es.clone();
+                kids = kids + list_items(ab.clone());
+                let mut h: str = "MethodCall";
+                h = h_i(h, "line", line);
+                h = h_e(h, "name", nm.clone());
+                h = h_i(h, "nargs", list_count(ab.clone()));
+                es = wrap(h, kids.clone());
+                ek = "MethodCall";
+            } else {
+                let mut h: str = "Field";
+                h = h_i(h, "line", line);
+                h = h_e(h, "name", nm.clone());
+                es = wrap(h, es.clone());
+                ek = "Field";
+            }
+            cur_path = "";
+            cur_named = false;
+            cur_single = false;
+        } else {
+            keep = false;
+        }
+    }
+    return pack(mk_named(ek.clone(), cur_single, cur_path.clone(), es.clone()), st.clone());
+}
+
+fn last_seg(path: str) -> str {
+    let n: i64 = path.len();
+    let mut i: i64 = n - 1;
+    let mut start: i64 = 0;
+    let mut found: bool = false;
+    while i >= 0 && !found {
+        let c: i64 = __str_byte(__str_slice(path.clone(), i, i + 1), 0);
+        if c == 58 {
+            start = i + 1;
+            found = true;
+        } else {
+            i = i - 1;
+        }
+    }
+    if found {
+        return __str_slice(path.clone(), start, n);
+    }
+    return path.clone();
+}
+
+fn is_upper_first(s: str) -> bool {
+    if s.len() == 0 { return false; }
+    let c: i64 = __str_byte(__str_slice(s.clone(), 0, 1), 0);
+    return c >= 65 && c <= 90;
+}
+
+fn parse_primary(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kk: str = tk_kind(toks, st.clone());
+    let tline: i64 = tk_line(toks, st.clone());
+    if kk.clone() == "int" {
+        let v: i64 = tk_iv(toks, st.clone());
+        st = adv(toks, st.clone());
+        let mut h: str = "Int";
+        h = h_i(h, "line", tline);
+        h = h_i(h, "v", v);
+        return pack(mk_named("Int", false, "", leaf(h)), st.clone());
+    }
+    if kk.clone() == "float" {
+        let fv: str = tk_val(toks, st.clone());
+        st = adv(toks, st.clone());
+        let mut h: str = "Float";
+        h = h_i(h, "line", tline);
+        h = h_e(h, "v", fv.clone());
+        return pack(mk_named("Float", false, "", leaf(h)), st.clone());
+    }
+    if kk.clone() == "str" {
+        let v: str = tk_val(toks, st.clone());
+        st = adv(toks, st.clone());
+        let mut h: str = "Str";
+        h = h_i(h, "line", tline);
+        h = h_e(h, "v", v.clone());
+        return pack(mk_named("Str", false, "", leaf(h)), st.clone());
+    }
+    if kk.clone() == "true" || kk.clone() == "false" {
+        let bv: bool = kk.clone() == "true";
+        st = adv(toks, st.clone());
+        let mut h: str = "Bool";
+        h = h_i(h, "line", tline);
+        h = h_b(h, "v", bv);
+        return pack(mk_named("Bool", false, "", leaf(h)), st.clone());
+    }
+    if kk.clone() == "lparen" {
+        st = adv(toks, st.clone());
+        let rp: str = eat(toks, st.clone(), "rparen");
+        st = res_st(rp.clone());
+        if res_body(rp.clone()) == "1" {
+            let mut bh: str = "Block";
+            bh = h_i(bh, "line", tline);
+            bh = h_i(bh, "nstmts", 0);
+            let mut h: str = "BlockExpr";
+            h = h_i(h, "line", tline);
+            return pack(mk_named("BlockExpr", false, "", wrap(h, wrap(bh, leaf("NoTail")))), st.clone());
+        }
+        let e: str = parse_expr(toks, st.clone(), 0);
+        st = res_st(e.clone());
+        if st_is_err(st.clone()) { return e.clone(); }
+        let r2: str = expect(toks, st.clone(), "rparen", "`)`");
+        st = res_st(r2.clone());
+        if st_is_err(st.clone()) { return r2.clone(); }
+        let eb: str = res_body(e.clone());
+        return pack(mk_named(eb_kind(eb.clone()), eb_single(eb.clone()), eb_path(eb.clone()), eb_frag(eb.clone())), st.clone());
+    }
+    if kk.clone() == "lbracket" {
+        st = adv(toks, st.clone());
+        let old_allow: bool = st_allow(st.clone());
+        st = sok(st_pos(st.clone()), true);
+        let mut items: str = "";
+        let mut nitems: i64 = 0;
+        while tk_kind(toks, st.clone()) != "rbracket" {
+            let it: str = parse_expr(toks, st.clone(), 0);
+            st = res_st(it.clone());
+            if st_is_err(st.clone()) { return it.clone(); }
+            items = items + eb_frag(res_body(it.clone()));
+            nitems = nitems + 1;
+            let cm: str = eat(toks, st.clone(), "comma");
+            st = res_st(cm.clone());
+            if res_body(cm.clone()) != "1" { break; }
+        }
+        let r2: str = expect(toks, st.clone(), "rbracket", "`]`");
+        let est: str = res_st(r2.clone());
+        if st_is_err(est.clone()) { return r2.clone(); }
+        let mut h: str = "ArrayLit";
+        h = h_i(h, "line", tline);
+        h = h_i(h, "nitems", nitems);
+        return pack(mk_named("ArrayLit", false, "", wrap(h, items.clone())), sok(st_pos(est.clone()), old_allow));
+    }
+    if kk.clone() == "lbrace" {
+        let br: str = parse_block(toks, st.clone());
+        st = res_st(br.clone());
+        if st_is_err(st.clone()) { return br.clone(); }
+        let mut h: str = "BlockExpr";
+        h = h_i(h, "line", tline);
+        return pack(mk_named("BlockExpr", false, "", wrap(h, res_body(br.clone()))), st.clone());
+    }
+    if kk.clone() == "if" { return parse_if(toks, st.clone()); }
+    if kk.clone() == "match" { return parse_match(toks, st.clone()); }
+    if kk.clone() == "while" {
+        st = adv(toks, st.clone());
+        let old_allow: bool = st_allow(st.clone());
+        st = sok(st_pos(st.clone()), false);
+        let cond: str = parse_expr(toks, st.clone(), 0);
+        let cst: str = res_st(cond.clone());
+        if st_is_err(cst.clone()) { return cond.clone(); }
+        let br: str = parse_block(toks, sok(st_pos(cst.clone()), old_allow));
+        st = res_st(br.clone());
+        if st_is_err(st.clone()) { return br.clone(); }
+        let mut kids: str = eb_frag(res_body(cond.clone()));
+        kids = kids + res_body(br.clone());
+        let mut h: str = "While";
+        h = h_i(h, "line", tline);
+        return pack(mk_named("While", false, "", wrap(h, kids.clone())), st.clone());
+    }
+    if kk.clone() == "loop" {
+        st = adv(toks, st.clone());
+        let br: str = parse_block(toks, st.clone());
+        st = res_st(br.clone());
+        if st_is_err(st.clone()) { return br.clone(); }
+        let mut h: str = "Loop";
+        h = h_i(h, "line", tline);
+        return pack(mk_named("Loop", false, "", wrap(h, res_body(br.clone()))), st.clone());
+    }
+    if kk.clone() == "break" {
+        st = adv(toks, st.clone());
+        let mut h: str = "Break";
+        h = h_i(h, "line", tline);
+        return pack(mk_named("Break", false, "", leaf(h)), st.clone());
+    }
+    if kk.clone() == "continue" {
+        st = adv(toks, st.clone());
+        let mut h: str = "Continue";
+        h = h_i(h, "line", tline);
+        return pack(mk_named("Continue", false, "", leaf(h)), st.clone());
+    }
+    if kk.clone() == "return" {
+        st = adv(toks, st.clone());
+        let cur: str = tk_kind(toks, st.clone());
+        let mut has_val: bool = false;
+        let mut val_s: str = "";
+        if cur.clone() == "semi" || cur.clone() == "rbrace" || cur.clone() == "rparen" || cur.clone() == "comma" || cur.clone() == "eof" {
+        } else {
+            let er: str = parse_expr(toks, st.clone(), 0);
+            st = res_st(er.clone());
+            if st_is_err(st.clone()) { return er.clone(); }
+            has_val = true;
+            val_s = eb_frag(res_body(er.clone()));
+        }
+        let mut h: str = "Return";
+        h = h_i(h, "line", tline);
+        h = h_b(h, "has_val", has_val);
+        return pack(mk_named("Return", false, "", wrap(h, val_s.clone())), st.clone());
+    }
+    if kk.clone() == "unsafe" {
+        st = adv(toks, st.clone());
+        let r1: str = expect(toks, st.clone(), "lparen", "`(`（unsafe 必须声明 reason 与 invariant）");
+        st = res_st(r1.clone());
+        if st_is_err(st.clone()) { return r1.clone(); }
+        let mut has_id: bool = false;
+        let mut id_v: str = "";
+        let mut reason_v: str = "";
+        let mut invariant_v: str = "";
+        while tk_kind(toks, st.clone()) != "rparen" {
+            let kr: str = expect_ident(toks, st.clone());
+            st = res_st(kr.clone());
+            if st_is_err(st.clone()) { return kr.clone(); }
+            let kname: str = res_body(kr.clone());
+            let er: str = expect(toks, st.clone(), "eq", "`=`");
+            st = res_st(er.clone());
+            if st_is_err(st.clone()) { return er.clone(); }
+            let vk: str = tk_kind(toks, st.clone());
+            let vv: str = tk_val(toks, st.clone());
+            st = adv(toks, st.clone());
+            if vk.clone() != "str" {
+                let msg: str = "unsafe 字段 " + kname.clone() + " 期望字符串，实际 " + tok_dbg(toks, st.clone());
+                return e_here(toks, st.clone(), msg);
+            }
+            if kname.clone() == "id" {
+                has_id = true;
+                id_v = vv.clone();
+            } else if kname.clone() == "reason" {
+                reason_v = vv.clone();
+            } else if kname.clone() == "invariant" {
+                invariant_v = vv.clone();
+            } else {
+                let msg: str = "unsafe 不支持字段 `" + kname.clone() + "`（允许 id/reason/invariant）";
+                return e_here(toks, st.clone(), msg);
+            }
+            let cm: str = eat(toks, st.clone(), "comma");
+            st = res_st(cm.clone());
+            if res_body(cm.clone()) != "1" { break; }
+        }
+        let r2: str = expect(toks, st.clone(), "rparen", "`)`");
+        st = res_st(r2.clone());
+        if st_is_err(st.clone()) { return r2.clone(); }
+        let old_allow: bool = st_allow(st.clone());
+        st = sok(st_pos(st.clone()), true);
+        let br: str = parse_block(toks, st.clone());
+        let bst: str = res_st(br.clone());
+        if st_is_err(bst.clone()) { return br.clone(); }
+        let mut h: str = "Unsafe";
+        h = h_i(h, "line", tline);
+        h = h_b(h, "has_id", has_id);
+        h = h_e(h, "id", id_v.clone());
+        h = h_e(h, "reason", reason_v.clone());
+        h = h_e(h, "invariant", invariant_v.clone());
+        return pack(mk_named("Unsafe", false, "", wrap(h, res_body(br.clone()))), sok(st_pos(bst.clone()), old_allow));
+    }
+    if kk.clone() == "ident" {
+        let fr: str = expect_ident(toks, st.clone());
+        st = res_st(fr.clone());
+        let first_name: str = res_body(fr.clone());
+        let mut path: str = first_name.clone();
+        let mut nseg: i64 = 1;
+        let mut more: bool = true;
+        while more {
+            let cc: str = eat(toks, st.clone(), "coloncolon");
+            st = res_st(cc.clone());
+            if res_body(cc.clone()) == "1" {
+                let sr: str = expect_ident(toks, st.clone());
+                st = res_st(sr.clone());
+                if st_is_err(st.clone()) { return sr.clone(); }
+                path = path + "::" + res_body(sr.clone());
+                nseg = nseg + 1;
+            } else {
+                more = false;
+            }
+        }
+        let ls: str = last_seg(path.clone());
+        if tk_kind(toks, st.clone()) == "lbrace" && st_allow(st.clone()) && is_upper_first(ls.clone()) {
+            st = adv(toks, st.clone());
+            let old_allow: bool = st_allow(st.clone());
+            st = sok(st_pos(st.clone()), true);
+            let mut fields: str = "";
+            let mut nfields: i64 = 0;
+            while tk_kind(toks, st.clone()) != "rbrace" {
+                let fnr: str = expect_ident(toks, st.clone());
+                st = res_st(fnr.clone());
+                if st_is_err(st.clone()) { return fnr.clone(); }
+                let fname: str = res_body(fnr.clone());
+                let cl: str = eat(toks, st.clone(), "colon");
+                st = res_st(cl.clone());
+                let mut val_s: str = "";
+                if res_body(cl.clone()) == "1" {
+                    let vr: str = parse_expr(toks, st.clone(), 0);
+                    st = res_st(vr.clone());
+                    if st_is_err(st.clone()) { return vr.clone(); }
+                    val_s = eb_frag(res_body(vr.clone()));
+                } else {
+                    let mut ih: str = "Ident";
+                    ih = h_i(ih, "line", tline);
+                    ih = h_e(ih, "name", fname.clone());
+                    val_s = leaf(ih);
+                }
+                let mut fh: str = "FieldInit";
+                fh = h_e(fh, "name", fname.clone());
+                fields = fields + wrap(fh, val_s.clone());
+                nfields = nfields + 1;
+                let cm: str = eat(toks, st.clone(), "comma");
+                st = res_st(cm.clone());
+                if res_body(cm.clone()) != "1" { break; }
+            }
+            let r2: str = expect(toks, st.clone(), "rbrace", "`}`");
+            let est: str = res_st(r2.clone());
+            if st_is_err(est.clone()) { return r2.clone(); }
+            let mut h: str = "StructLit";
+            h = h_i(h, "line", tline);
+            h = h_e(h, "path", path.clone());
+            h = h_i(h, "nfields", nfields);
+            return pack(mk_named("StructLit", false, "", wrap(h, fields.clone())), sok(st_pos(est.clone()), old_allow));
+        }
+        if nseg == 1 {
+            let mut h: str = "Ident";
+            h = h_i(h, "line", tline);
+            h = h_e(h, "name", path.clone());
+            return pack(mk_named("Ident", true, path.clone(), leaf(h)), st.clone());
+        }
+        let mut h: str = "Path";
+        h = h_i(h, "line", tline);
+        h = h_e(h, "path", path.clone());
+        return pack(mk_named("Path", false, path.clone(), leaf(h)), st.clone());
+    }
+    let msg: str = "表达式中出现意外记号 " + tok_dbg(toks, st.clone());
+    return e_here(toks, st.clone(), msg);
+}
+
+fn parse_match(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "match", "`match`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let old_allow: bool = st_allow(st.clone());
+    st = sok(st_pos(st.clone()), false);
+    let scr: str = parse_expr(toks, st.clone(), 0);
+    let sst: str = res_st(scr.clone());
+    if st_is_err(sst.clone()) { return scr.clone(); }
+    let r2: str = expect(toks, sok(st_pos(sst.clone()), old_allow), "lbrace", "`{`");
+    st = res_st(r2.clone());
+    if st_is_err(st.clone()) { return r2.clone(); }
+    let mut arms: str = "";
+    let mut narms: i64 = 0;
+    while tk_kind(toks, st.clone()) != "rbrace" {
+        if tk_kind(toks, st.clone()) == "eof" {
+            return e_here(toks, st.clone(), "match 缺少 `}`");
+        }
+        let arm_line: i64 = tk_line(toks, st.clone());
+        let p1: str = parse_pattern(toks, st.clone());
+        st = res_st(p1.clone());
+        if st_is_err(st.clone()) { return p1.clone(); }
+        let mut pats: str = res_body(p1.clone());
+        let mut npats: i64 = 1;
+        let mut more_pat: bool = true;
+        while more_pat {
+            let pi: str = eat(toks, st.clone(), "pipe");
+            st = res_st(pi.clone());
+            if res_body(pi.clone()) == "1" {
+                let pn: str = parse_pattern(toks, st.clone());
+                st = res_st(pn.clone());
+                if st_is_err(st.clone()) { return pn.clone(); }
+                pats = pats + res_body(pn.clone());
+                npats = npats + 1;
+            } else {
+                more_pat = false;
+            }
+        }
+        let r3: str = expect(toks, st.clone(), "fatarrow", "`=>`");
+        st = res_st(r3.clone());
+        if st_is_err(st.clone()) { return r3.clone(); }
+        let old_body: bool = st_allow(st.clone());
+        st = sok(st_pos(st.clone()), true);
+        let body: str = parse_expr(toks, st.clone(), 0);
+        let bst: str = res_st(body.clone());
+        if st_is_err(bst.clone()) { return body.clone(); }
+        st = sok(st_pos(bst.clone()), old_body);
+        let cm: str = eat(toks, st.clone(), "comma");
+        st = res_st(cm.clone());
+        let mut ah: str = "Arm";
+        ah = h_i(ah, "line", arm_line);
+        ah = h_i(ah, "npats", npats);
+        let mut kids: str = pats.clone();
+        kids = kids + wrap("ArmBody", eb_frag(res_body(body.clone())));
+        arms = arms + wrap(ah, kids.clone());
+        narms = narms + 1;
+    }
+    let r4: str = expect(toks, st.clone(), "rbrace", "`}`");
+    st = res_st(r4.clone());
+    if st_is_err(st.clone()) { return r4.clone(); }
+    let mut kids: str = eb_frag(res_body(scr.clone()));
+    kids = kids + arms.clone();
+    let mut h: str = "Match";
+    h = h_i(h, "line", kw_line);
+    h = h_i(h, "narms", narms);
+    return pack(mk_named("Match", false, "", wrap(h, kids.clone())), st.clone());
+}
+
+fn parse_pattern(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kk: str = tk_kind(toks, st.clone());
+    if kk.clone() == "int" {
+        let v: i64 = tk_iv(toks, st.clone());
+        st = adv(toks, st.clone());
+        let mut h: str = "PatLit";
+        h = h_s(h, "kind", "int");
+        h = h_i(h, "v", v);
+        return pack(leaf(h), st.clone());
+    }
+    if kk.clone() == "minus" {
+        st = adv(toks, st.clone());
+        if tk_kind(toks, st.clone()) == "int" {
+            let v: i64 = tk_iv(toks, st.clone());
+            st = adv(toks, st.clone());
+            let mut h: str = "PatLit";
+            h = h_s(h, "kind", "int");
+            h = h_i(h, "v", 0 - v);
+            return pack(leaf(h), st.clone());
+        }
+        return e_here(toks, st.clone(), "模式中的负号后必须是整数字面量");
+    }
+    if kk.clone() == "true" || kk.clone() == "false" {
+        let bv: bool = kk.clone() == "true";
+        st = adv(toks, st.clone());
+        let mut h: str = "PatLit";
+        h = h_s(h, "kind", "bool");
+        h = h_b(h, "v", bv);
+        return pack(leaf(h), st.clone());
+    }
+    if kk.clone() == "str" {
+        let v: str = tk_val(toks, st.clone());
+        st = adv(toks, st.clone());
+        let mut h: str = "PatLit";
+        h = h_s(h, "kind", "str");
+        h = h_e(h, "v", v.clone());
+        return pack(leaf(h), st.clone());
+    }
+    if kk.clone() == "ident" {
+        let fr: str = expect_ident(toks, st.clone());
+        st = res_st(fr.clone());
+        let first_name: str = res_body(fr.clone());
+        if first_name.clone() == "_" {
+            return pack(leaf("PatWildcard"), st.clone());
+        }
+        let mut path: str = first_name.clone();
+        let mut nseg: i64 = 1;
+        let mut more: bool = true;
+        while more {
+            let cc: str = eat(toks, st.clone(), "coloncolon");
+            st = res_st(cc.clone());
+            if res_body(cc.clone()) == "1" {
+                let sr: str = expect_ident(toks, st.clone());
+                st = res_st(sr.clone());
+                if st_is_err(st.clone()) { return sr.clone(); }
+                path = path + "::" + res_body(sr.clone());
+                nseg = nseg + 1;
+            } else {
+                more = false;
+            }
+        }
+        if nseg == 1 {
+            let mut h: str = "PatBinding";
+            h = h_e(h, "name", path.clone());
+            return pack(leaf(h), st.clone());
+        }
+        let mut subs: str = "";
+        let mut nsubs: i64 = 0;
+        let lp: str = eat(toks, st.clone(), "lparen");
+        st = res_st(lp.clone());
+        if res_body(lp.clone()) == "1" {
+            while tk_kind(toks, st.clone()) != "rparen" {
+                let sp: str = parse_pattern(toks, st.clone());
+                st = res_st(sp.clone());
+                if st_is_err(st.clone()) { return sp.clone(); }
+                subs = subs + res_body(sp.clone());
+                nsubs = nsubs + 1;
+                let cm: str = eat(toks, st.clone(), "comma");
+                st = res_st(cm.clone());
+                if res_body(cm.clone()) != "1" { break; }
+            }
+            let r2: str = expect(toks, st.clone(), "rparen", "`)`");
+            st = res_st(r2.clone());
+            if st_is_err(st.clone()) { return r2.clone(); }
+        }
+        let mut h: str = "PatVariant";
+        h = h_e(h, "path", path.clone());
+        h = h_i(h, "nsubs", nsubs);
+        return pack(wrap(h, subs.clone()), st.clone());
+    }
+    let msg: str = "模式中出现意外记号 " + tok_dbg(toks, st.clone());
+    return e_here(toks, st.clone(), msg);
+}
+
+fn parse_if(toks: &[lexer::Tok], start: str) -> str {
+    let mut st: str = start;
+    let kw_line: i64 = tk_line(toks, st.clone());
+    let r1: str = expect(toks, st.clone(), "if", "`if`");
+    st = res_st(r1.clone());
+    if st_is_err(st.clone()) { return r1.clone(); }
+    let old_allow: bool = st_allow(st.clone());
+    st = sok(st_pos(st.clone()), false);
+    let cond: str = parse_expr(toks, st.clone(), 0);
+    let cst: str = res_st(cond.clone());
+    if st_is_err(cst.clone()) { return cond.clone(); }
+    let then_br: str = parse_block(toks, sok(st_pos(cst.clone()), old_allow));
+    st = res_st(then_br.clone());
+    if st_is_err(st.clone()) { return then_br.clone(); }
+    let mut has_else: bool = false;
+    let mut else_s: str = "";
+    let el: str = eat(toks, st.clone(), "else");
+    st = res_st(el.clone());
+    if res_body(el.clone()) == "1" {
+        if tk_kind(toks, st.clone()) == "if" {
+            let ei: str = parse_if(toks, st.clone());
+            st = res_st(ei.clone());
+            if st_is_err(st.clone()) { return ei.clone(); }
+            has_else = true;
+            else_s = eb_frag(res_body(ei.clone()));
+        } else {
+            let ebr: str = parse_block(toks, st.clone());
+            st = res_st(ebr.clone());
+            if st_is_err(st.clone()) { return ebr.clone(); }
+            let cur_line: i64 = tk_line(toks, st.clone());
+            let mut h: str = "BlockExpr";
+            h = h_i(h, "line", cur_line);
+            has_else = true;
+            else_s = wrap(h, res_body(ebr.clone()));
+        }
+    }
+    let mut kids: str = eb_frag(res_body(cond.clone()));
+    kids = kids + res_body(then_br.clone());
+    if has_else {
+        kids = kids + else_s.clone();
+    }
+    let mut h: str = "If";
+    h = h_i(h, "line", kw_line);
+    h = h_b(h, "has_else", has_else);
+    return pack(mk_named("If", false, "", wrap(h, kids.clone())), st.clone());
+}
+
+/// 初始解析状态：位置 0、allow_struct_lit=true
+pub fn start_state() -> str {
+    return sok(0, true);
+}

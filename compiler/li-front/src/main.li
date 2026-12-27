@@ -1,0 +1,310 @@
+// =====================================================================
+// li 自举前端 · CLI 入口（M3.1 词法器 / M3.2 语法分析器）
+// 用法：LI_FRONT_INPUT=<源文件.li> [LI_FRONT_CMD=ast] li run compiler/li-front/src/main.li --policy allow
+// 输出（默认 tokens）：stdout 逐行 `行:列\t种类\t载荷`（与种子 `li tokens <文件>` 逐字节一致）；
+// 输出（LI_FRONT_CMD=ast）：规范 AST 转储（与种子 `li ast <文件>` 逐字节一致）；
+//       词法/语法错误时输出 `词法错误`/`语法错误 行:列: 信息` 并以退出码 1 结束。
+// =====================================================================
+use sys::fs;
+use sys::process;
+mod lexer;
+mod parser;
+mod emit;
+
+// ---------------------------------------------------------------------
+// M3.3d/M3.4b 包模式：读取 li.toml 依赖与 src 子模块，逐个解析后拼成
+// 多模块 AST 束（Modules 根 + Module 标记 + 原样顶层条目），交给发射器。
+// 输入：LI_FRONT_PKG=<包目录>（如 compiler/li-front），LI_ROOT=<工程根>（默认 .）
+// ---------------------------------------------------------------------
+fn m_trim(s: str) -> str {
+    let n: i64 = s.len();
+    let mut a: i64 = 0;
+    while a < n {
+        let cb: i64 = __str_byte(__str_slice(s.clone(), a, a + 1), 0);
+        if cb == 32 || cb == 9 || cb == 13 || cb == 10 { a = a + 1; } else { break; }
+    }
+    let mut b: i64 = n;
+    while b > a {
+        let cb: i64 = __str_byte(__str_slice(s.clone(), b - 1, b), 0);
+        if cb == 32 || cb == 9 || cb == 13 || cb == 10 { b = b - 1; } else { break; }
+    }
+    return __str_slice(s, a, b);
+}
+
+fn m_split_lines(s: str) -> [str] {
+    let mut out: [str] = [""];
+    out.pop();
+    let n: i64 = s.len();
+    let mut start: i64 = 0;
+    let mut i: i64 = 0;
+    while i < n {
+        if __str_slice(s.clone(), i, i + 1) == "\n" {
+            out.push(__str_slice(s.clone(), start, i));
+            start = i + 1;
+        }
+        i = i + 1;
+    }
+    if start < n { out.push(__str_slice(s.clone(), start, n)); }
+    return out;
+}
+
+fn m_find_sub(s: str, sub: str, from: i64) -> i64 {
+    let n: i64 = s.len();
+    let m: i64 = sub.len();
+    let mut i: i64 = from;
+    while i + m <= n {
+        if __str_slice(s.clone(), i, i + m) == sub.clone() { return i; }
+        i = i + 1;
+    }
+    return -1;
+}
+
+fn m_unquote(s: str) -> str {
+    let t: str = m_trim(s.clone());
+    let n: i64 = t.len();
+    if n >= 2 && __str_slice(t.clone(), 0, 1) == "\"" && __str_slice(t.clone(), n - 1, n) == "\"" {
+        return __str_slice(t, 1, n - 1);
+    }
+    return t;
+}
+
+/// 解析 li.toml 的 [deps] 段，返回依赖 `分类/库名` 列表。
+/// 支持两种写法：`core = ["base"]`（自举前端）与 `"core/base" = {}`（官方库）。
+fn m_parse_deps(toml: str) -> [str] {
+    let mut out: [str] = [""];
+    out.pop();
+    let lines: [str] = m_split_lines(toml.clone());
+    let mut in_deps: bool = false;
+    let mut i: i64 = 0;
+    while i < lines.len() {
+        let raw: str = lines[i].clone();
+        let t: str = m_trim(raw.clone());
+        if t.len() == 0 || __str_slice(t.clone(), 0, 1) == "#" {
+            i = i + 1;
+            continue;
+        }
+        if t.len() == 6 && __str_slice(t.clone(), 0, 6) == "[deps]" {
+            in_deps = true;
+            i = i + 1;
+            continue;
+        }
+        if __str_slice(t.clone(), 0, 1) == "[" {
+            in_deps = false;
+            i = i + 1;
+            continue;
+        }
+        if in_deps {
+            let eq: i64 = m_find_sub(t.clone(), "=", 0);
+            if eq > 0 {
+                let key: str = m_unquote(__str_slice(t.clone(), 0, eq));
+                let val: str = m_trim(__str_slice(t.clone(), eq + 1, t.len()));
+                if m_find_sub(key.clone(), "/", 0) >= 0 {
+                    out.push(key.clone());
+                } else if val.len() > 0 && __str_slice(val.clone(), 0, 1) == "[" {
+                    // 取 [ ... ] 内全部带引号条目
+                    let vn: i64 = val.len();
+                    let mut p: i64 = 0;
+                    while p < vn {
+                        if __str_slice(val.clone(), p, p + 1) == "\"" {
+                            let mut e: i64 = p + 1;
+                            while e < vn && __str_slice(val.clone(), e, e + 1) != "\"" { e = e + 1; }
+                            if e < vn {
+                                out.push(key.clone() + "/" + __str_slice(val.clone(), p + 1, e));
+                                p = e + 1;
+                            } else {
+                                p = vn;
+                            }
+                        } else {
+                            p = p + 1;
+                        }
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+fn m_contains(arr: &[str], val: str) -> bool {
+    let mut i: i64 = 0;
+    while i < arr.len() {
+        if arr[i].clone() == val.clone() { return true; }
+        i = i + 1;
+    }
+    return false;
+}
+
+fn m_parse_file(path: str) -> str {
+    let s: str = fs::read_text(path.clone());
+    if s.len() == 0 {
+        __println("li-front 包模式：无法读取源文件 " + path.clone());
+        process::exit(1);
+        return "";
+    }
+    let out: lexer::LexOut = lexer::tokenize(s.clone());
+    if !out.ok {
+        __println("词法错误 " + __str_from_i64(out.err_line) + ":" + __str_from_i64(out.err_col) + ": " + out.err_msg.clone());
+        process::exit(1);
+        return "";
+    }
+    let res: str = parser::parse_program(&out.toks, parser::start_state());
+    if parser::result_failed(res.clone()) {
+        __println(parser::result_to_text(res.clone()));
+        process::exit(1);
+        return "";
+    }
+    return parser::result_to_text(res.clone());
+}
+
+fn m_strip_program(ast: str) -> str {
+    let n: i64 = ast.len();
+    let mut i: i64 = 0;
+    while i < n {
+        if __str_slice(ast.clone(), i, i + 1) == "\n" {
+            return __str_slice(ast.clone(), i + 1, n);
+        }
+        i = i + 1;
+    }
+    return "";
+}
+
+/// 从主模块 AST 中收集 `Mod name=<名字>` 的子模块名（按声明顺序）
+fn m_collect_mods(ast: str) -> [str] {
+    let mut out: [str] = [""];
+    out.pop();
+    let lines: [str] = m_split_lines(ast.clone());
+    let mut i: i64 = 0;
+    while i < lines.len() {
+        let l: str = lines[i].clone();
+        if l.len() >= 6 && __str_slice(l.clone(), 0, 6) == "  Mod " {
+            let p: i64 = m_find_sub(l.clone(), "name=", 0);
+            if p >= 0 {
+                let mut e: i64 = p + 5;
+                while e < l.len() && __str_slice(l.clone(), e, e + 1) != " " { e = e + 1; }
+                out.push(__str_slice(l.clone(), p + 5, e));
+            }
+        }
+        i = i + 1;
+    }
+    return out;
+}
+
+/// 构建多模块 AST 束。依赖先于或后于主模块均可，函数可达性按调用闭包筛选。
+fn m_build_bundle(pkg: str, root: str) -> str {
+    let main_path: str = pkg.clone() + "/src/main.li";
+    let main_ast: str = m_parse_file(main_path.clone());
+    let mut bundle: str = "Modules\n  Module name=main prefix=main\n" + m_strip_program(main_ast.clone());
+    let mods: [str] = m_collect_mods(main_ast.clone());
+    let mut mi: i64 = 0;
+    while mi < mods.len() {
+        let mn: str = mods[mi].clone();
+        let sub_ast: str = m_parse_file(pkg.clone() + "/src/" + mn.clone() + ".li");
+        bundle = bundle + "  Module name=" + mn.clone() + " prefix=main::" + mn.clone() + "\n" + m_strip_program(sub_ast.clone());
+        mi = mi + 1;
+    }
+    // 依赖闭包（广度优先，按 li.toml 出现顺序）
+    let mut deps: [str] = m_parse_deps(fs::read_text(pkg.clone() + "/li.toml"));
+    let mut seen: [str] = [""];
+    seen.pop();
+    let mut di: i64 = 0;
+    while di < deps.len() {
+        let dep: str = deps[di].clone();
+        if !m_contains(&seen, dep.clone()) {
+            seen.push(dep.clone());
+            let dir: str = root.clone() + "/libs/" + dep.clone();
+            let lib_ast: str = m_parse_file(dir.clone() + "/src/mod.li");
+            let sl: i64 = m_find_sub(dep.clone(), "/", 0);
+            let cat: str = __str_slice(dep.clone(), 0, sl);
+            let lib: str = __str_slice(dep.clone(), sl + 1, dep.len());
+            bundle = bundle + "  Module name=" + lib.clone() + " prefix=" + cat.clone() + "::" + lib.clone() + "\n" + m_strip_program(lib_ast.clone());
+            let subdeps: [str] = m_parse_deps(fs::read_text(dir.clone() + "/li.toml"));
+            let mut si: i64 = 0;
+            while si < subdeps.len() {
+                if !m_contains(&seen, subdeps[si].clone()) { deps.push(subdeps[si].clone()); }
+                si = si + 1;
+            }
+        }
+        di = di + 1;
+    }
+    return bundle;
+}
+
+fn main() {
+    let path: str = process::env("LI_FRONT_INPUT");
+    if path.len() == 0 && process::env("LI_FRONT_PKG").len() == 0 {
+        __println("li-front：请通过环境变量 LI_FRONT_INPUT 指定输入文件（或 LI_FRONT_PKG 指定包目录）");
+        process::exit(2);
+    }
+    let src: str = fs::read_text(path.clone());
+    if src.len() == 0 && path.len() > 0 {
+        // 空文件是合法输入（只输出 eof）；仅当文件不存在/不可读时 read_text 也返回空串，
+        // 这里用 __sys_write_file 不可行，改为由调用方保证文件存在（差分脚本会预检）。
+    }
+    let cmd: str = process::env("LI_FRONT_CMD");
+    let pkg: str = process::env("LI_FRONT_PKG");
+    if pkg.len() > 0 {
+        let mut root: str = process::env("LI_ROOT");
+        if root.len() == 0 { root = "."; }
+        let bundle: str = m_build_bundle(pkg.clone(), root.clone());
+        let dump_path: str = process::env("LI_FRONT_DUMP");
+        if dump_path.len() > 0 { let _rc: i64 = fs::write_text(dump_path, bundle.clone()); }
+        if process::env("LI_FRONT_DUMP_ONLY").len() > 0 { return; }
+        let mut pout: str = emit::emit_program(bundle.clone());
+        if cmd.clone() == "lasm" || cmd.clone() == "emitasm" {
+            pout = emit::emit_program_asm(bundle.clone());
+        }
+        if __str_slice(pout.clone(), 0, 6) == "发射器错误：" {
+            __println(pout.clone());
+            process::exit(1);
+        }
+        __print(pout.clone());
+        return;
+    }
+    if cmd.clone() == "emitast" || cmd.clone() == "emitastasm" {
+        // 调试/自举加速入口：直接读取 AST 转储（或包模式 AST 束），跳过词法与语法分析。
+        let ast: str = src.clone();
+        let mut out: str = emit::emit_program(ast.clone());
+        if cmd.clone() == "emitastasm" { out = emit::emit_program_asm(ast.clone()); }
+        if __str_slice(out.clone(), 0, 6) == "发射器错误：" {
+            __println(out.clone());
+            process::exit(1);
+        }
+        __print(out.clone());
+        return;
+    }
+    let out: lexer::LexOut = lexer::tokenize(src.clone());
+    if !out.ok {
+        __println("词法错误 " + __str_from_i64(out.err_line) + ":" + __str_from_i64(out.err_col) + ": " + out.err_msg.clone());
+        process::exit(1);
+    }
+    if cmd.clone() == "ast" || cmd.clone() == "emit" || cmd.clone() == "lasm" {
+        let res: str = parser::parse_program(&out.toks, parser::start_state());
+        if parser::result_failed(res.clone()) {
+            __println(parser::result_to_text(res.clone()));
+            process::exit(1);
+        }
+        if cmd.clone() == "emit" || cmd.clone() == "lasm" {
+            let ast: str = parser::result_to_text(res.clone());
+            let mut out: str = emit::emit_program(ast.clone());
+            if cmd.clone() == "lasm" {
+                out = emit::emit_program_asm(ast.clone());
+            }
+            if __str_slice(out.clone(), 0, 6) == "发射器错误：" {
+                __println(out.clone());
+                process::exit(1);
+            }
+            __print(out.clone());
+            return;
+        }
+        __print(parser::result_to_text(res.clone()));
+        return;
+    }
+    let mut k: i64 = 0;
+    let count: i64 = out.toks.len();
+    while k < count {
+        let t: lexer::Tok = out.toks[k];
+        __print(__str_from_i64(t.line) + ":" + __str_from_i64(t.col) + "\t" + t.kind.clone() + "\t" + t.text.clone() + "\n");
+        k = k + 1;
+    }
+}

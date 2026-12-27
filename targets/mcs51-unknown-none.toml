@@ -1,0 +1,20 @@
+# li 目标注册表条目：mcs51-unknown-none
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "mcs51-unknown-none"
+arch = "mcs51"
+family = "cpu"
+os = "none"
+pointer_width = 16
+endian = "little"
+object_format = "intel-hex"
+abi = "mcs51"
+tier = "M4"
+implemented = false
+features = ["8051", "no-stack-heap"]
+std_profile = "baremetal"
+packaging = "hex"
+signing = "none"
+description = "8051 8 位微控制器（裸机，16 位指针）"
+
+[link]
+static = true

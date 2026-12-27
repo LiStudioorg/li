@@ -1,0 +1,20 @@
+# li 目标注册表条目：spir64-intel-gen-xe-arc
+# 由 scripts/gen_targets.py 生成；请勿手工修改（修改脚本后重新生成）。
+id = "spir64-intel-gen-xe-arc"
+arch = "spir64"
+family = "gpu"
+os = "none"
+pointer_width = 64
+endian = "little"
+object_format = "spirv"
+abi = "spirv-1.6"
+tier = "M4"
+implemented = false
+features = ["intel-gen", "xe", "arc", "simd8/16/32"]
+std_profile = "gpu-kernel"
+packaging = "spv"
+signing = "none"
+description = "Intel GPU（Gen / Xe / Arc）SPIR-V 目标"
+
+[link]
+static = true
