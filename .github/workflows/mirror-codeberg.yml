@@ -31,9 +31,9 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
 
           # ── 2. 预置两台主机的主机公钥 ──
-          # Preload host public keys for both hosts.
-          ssh-keyscan -t ed25519 codeberg.org >> ~/.ssh/known_hosts 2>/dev/null
-          ssh-keyscan -t ed25519 gitea.com   >> ~/.ssh/known_hosts 2>/dev/null
+          # Preload host public keys for both hosts (gitea.com currently exposes only RSA host keys).
+          ssh-keyscan -T 10 -t ed25519 codeberg.org >> ~/.ssh/known_hosts 2>/dev/null
+          ssh-keyscan -T 10 -t rsa gitea.com >> ~/.ssh/known_hosts 2>/dev/null
 
           # ── 3. 完整镜像克隆源仓库 ──
           # Perform a complete mirror clone of the source repository.
