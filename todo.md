@@ -11,6 +11,7 @@
 - [ ] 全链路无 VM：无字节码解释器、无 `li vm`、无 VM 运行时
 
 ### 阶段 0：原生后端接管（进行中）
+- [x] README 双语言：默认英文 `README.md`，可与 `README.zh.md` 顶部互相切换
 - [x] 清理未提交的 VM 微优化，停止继续修 VM
 - [x] 修复 Backup (Fire Package) 工作流失败：`bootstrap_chain.sh` 不再假定归档 `bootstrap/stage1/li-front.stage1.libc` 已入 Git；仅复制存在的 `.lasm`，`.libc` 缺失时现场 `li asm` 生成
 - [ ] x86-64 原生后端补齐 f64（常量/算术/比较/转换）→ 当前切片推进中
