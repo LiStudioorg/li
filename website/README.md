@@ -4,6 +4,11 @@
 
 The official website for the **li** language, built with **Next.js 16 (App Router)** and statically exported for GitHub Pages.
 
+## Repository and mirrors
+
+- **Primary repository:** <https://github.com/LiStudioorg/li>
+- **Mirrors:** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
+
 ## Routes
 
 | Route | Language | Content |

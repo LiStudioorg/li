@@ -4,6 +4,8 @@
 
 **li** 是一门全链路自研的静态类型、编译型系统语言：不依赖 LLVM/MLIR，也不依赖任何第三方编译器库，自带词法/语法分析、类型与所有权检查、LIR 优化、AArch64 Mach-O 与 x86-64 ELF64 原生后端、自研汇编器/对象文件/链接器，以及用 li 自身编写的自举前端（`compiler/li-front`）。编译器已实现纯原生化：`li build`、`li run`、`li test` 直接从 li 源码经 LIR 生成原生 ELF64/Mach-O 可执行文件。
 
+- **主仓库：** <https://github.com/LiStudioorg/li>
+- **镜像仓库：** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
 - 官网：<https://listudioorg.github.io/li/> · 官方文档：<https://listudioorg.github.io/li/zh/docs/>
 - 许可证：[MIT OR Apache-2.0](LICENSE)
 - 文档入口：[docs/](docs/) · 自举与恢复：[BOOTSTRAP.md](BOOTSTRAP.zh.md)（English: [BOOTSTRAP.md](BOOTSTRAP.md)）

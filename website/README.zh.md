@@ -4,6 +4,11 @@
 
 **li** 语言官方网站，使用 **Next.js 16（App Router）** 编写，并通过静态导出部署到 GitHub Pages。
 
+## 仓库与镜像
+
+- **主仓库：** <https://github.com/LiStudioorg/li>
+- **镜像仓库：** <https://gitea.com/LiStudioorg/li> · <https://codeberg.org/LiStudioorg/li>
+
 ## 路由
 
 | 路由 | 语言 | 内容 |
